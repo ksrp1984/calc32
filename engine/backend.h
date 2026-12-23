@@ -8,8 +8,8 @@
 struct RatHolder;                                   // owns a PRAT, see number.cpp
 
 // An immutable rational number; a copy costs as much as copying a pointer.
-// In Hex/Oct/Bin it holds the plain value of a signed 64-bit integer,
-// so changing the base or recalling the memory does not corrupt it.
+// In Hex/Oct/Bin it holds the value of a signed 64-bit integer; num_change_base()
+// makes it unsigned on the way to Dec.
 struct calc_number_t {
     std::shared_ptr<const RatHolder> r;             // empty = 0
 };

@@ -91,7 +91,12 @@ void run_operator(calc_node_t *result, calc_node_t *a, calc_node_t *b, unsigned 
         op = operator_list[operation].op_i;
     if (op == nullptr) { calc.is_nan = TRUE; return; }      // 5 Mod 3 %
 
-    op(&r, &a->number, &b->number);
+    calc_number_t x = a->number, y = b->number;
+    if (a_dec != b_dec) {                                   // the base was changed between the operands
+        if (!a_dec) num_change_base(&x, a->base, IDC_RADIO_DEC);
+        if (!b_dec) num_change_base(&y, b->base, IDC_RADIO_DEC);
+    }
+    op(&r, &x, &y);
     if (calc.is_nan) return;
     if (!b_dec) apply_int_mask(&r);
     result->number = r;

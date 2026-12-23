@@ -15,7 +15,6 @@ Error messages are treated as equal whatever their text.
 | `200 * 10 % =` | 4000 | 20 | XP applies the percentage, then multiplies again |
 | `646 / 1 % =` | 100 | 64600 | the same with division |
 | `1 +/- Inv x^3` | error | -1 | the root exists |
-| Hex: `1B - F4E =`, then Dec | 18446744073709547725 | -3891 | the result is negative |
 | Hex: `B Xor F688 / A5DAC3 =` | 0 | B | XP loses the first number if the quotient is a fraction |
 | Hex: `9506 And 8D - 572C Xor D =` | FFFFFFFFFFFFEBF7 | 810D | XP does not convert the negative number to two's complement |
 | `5 - 4 * 3 *` | 3 | 12 | XP shows the intermediate product only at the outer level; the final result is the same |

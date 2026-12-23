@@ -200,6 +200,9 @@ void apply_int_mask(calc_number_t *n)
 void num_change_base(calc_number_t *n, DWORD from, DWORD to)
 {
     if (from == IDC_RADIO_DEC && to != IDC_RADIO_DEC) apply_int_mask(n);
+    // Hex, Oct and Bin have no sign, so the way back is always unsigned, as in XP
+    if (from != IDC_RADIO_DEC && to == IDC_RADIO_DEC)
+        calculate(n, [&] { return fromU64(toU64(Rat(*n))); });
 }
 
 void convert_real_integer(unsigned int base) { num_change_base(&calc.code, calc.base, base); }

@@ -96,7 +96,11 @@ private slots:
         t(I, "9 inv x^2 back", "3.");        t(I, "2 inv x^2 deg x^2", "2.");
         // integers: 64 bits, wrapping around
         t(I, "hex 7 F F F F F F F F F F F F F F F + 1 =", "8000000000000000");
-        t(I, "hex 0 not dec", "-1.");        t(I, "hex F F neg", "FFFFFFFFFFFFFF01");
+        t(I, "hex 0 not dec", "18446744073709551615.");  t(I, "1 neg hex dec", "18446744073709551615.");
+        t(I, "hex 0 not ms dec mr", "18446744073709551615.");  t(I, "1 neg hex dec hex", "FFFFFFFFFFFFFFFF");
+        t(I, "hex 0 not dword dec", "4294967295.");  t(I, "hex 0 not + dec 1 =", "18446744073709551616.");
+        t(I, "oct 0 not dec", "18446744073709551615.");  t(I, "bin 0 not dec", "18446744073709551615.");
+               t(I, "hex F F neg", "FFFFFFFFFFFFFF01");
         t(I, "hex 1 0 inv x^2", "4");        t(I, "18446744073709551616 hex", "0");
         t(I, "hex 1 B x^y 2 =", "2D9");      t(I, "5.7 and 3 =", "1.");
         // ReactOS Calc bugs fixed in the port
