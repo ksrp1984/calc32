@@ -1,0 +1,88 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Built on the oldest supported system: the program needs the same or a newer Qt than it was built with
+  deb:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake g++ make file dpkg-dev \
+            qt6-base-dev libmpfr-dev desktop-file-utils fonts-dejavu-core
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build
+          cmake --build build -j"$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
+          desktop-file-validate res/calc32.desktop
+          (cd build && cpack)
+          dpkg-deb --info build/*.deb
+          dpkg-deb --contents build/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: build/*.deb
+          if-no-files-found: error
+
+  # The package must install, start and be removed cleanly on every supported system
+  install:
+    needs: deb
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+      - name: Install
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xvfb xauth
+          apt-get install -y --no-install-recommends ./calc32_*.deb
+      - name: Start
+        shell: bash
+        run: |
+          for platform in offscreen xcb; do
+            code=0
+            QT_QPA_PLATFORM=$platform timeout 5 xvfb-run -a calc32 || code=$?
+            echo "$platform: exit code $code"
+            [ "$code" = 124 ]      # still running after 5 seconds
+          done
+      - name: Remove
+        run: |
+          apt-get purge -y calc32
+          ! find /usr -name '*calc32*' | grep .
+
+  # A tag like v1.0 creates a draft release with the package attached
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Calc32 ${GITHUB_REF_NAME#v}" --generate-notes ./*.deb
+        env:
+          GH_TOKEN: ${{ github.token }}

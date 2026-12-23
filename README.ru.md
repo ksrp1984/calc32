@@ -17,6 +17,15 @@
 
 ## Установка
 
+**Пакет** для Debian 12 / 13 и Ubuntu 24.04 (amd64), подходит для любого рабочего стола: скачайте `.deb` со страницы
+[Releases](https://github.com/ksrp1984/calc32/releases) и выполните
+
+    sudo apt install ./calc32_*_amd64.deb
+
+Удалить: `sudo apt remove calc32`.
+
+**Из исходников** в Debian или Ubuntu:
+
     sudo apt install cmake g++ qt6-base-dev
     cmake -S . -B build && cmake --build build -j
     sudo cmake --install build                       # для всех, в /usr/local

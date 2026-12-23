@@ -13,7 +13,7 @@ endforeach()
 # Directories left empty. rmdir itself refuses to remove a non-empty one.
 foreach(f ${FILES})
     get_filename_component(d "$ENV{DESTDIR}${f}" DIRECTORY)
-    while(d MATCHES "/share/(applications|icons)(/|$)" AND IS_DIRECTORY "${d}")
+    while(d MATCHES "/share/(applications|icons|doc/calc32)(/|$)" AND IS_DIRECTORY "${d}")
         execute_process(COMMAND rmdir "${d}" RESULT_VARIABLE failed ERROR_QUIET)
         if(failed)
             break()

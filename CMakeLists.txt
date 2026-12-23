@@ -43,13 +43,14 @@ target_link_libraries(calc32 PRIVATE calcui)
 
 include(GNUInstallDirs)
 # Directories get mode 755 whatever the umask is; must come before the other install() calls
-set(DIRS ${CMAKE_INSTALL_BINDIR} ${CMAKE_INSTALL_DATADIR}/applications)
+set(DIRS ${CMAKE_INSTALL_BINDIR} ${CMAKE_INSTALL_DATADIR}/applications ${CMAKE_INSTALL_DATADIR}/doc/calc32)
 foreach(n scalable 16x16 22x22 24x24 32x32 48x48 64x64 128x128 256x256)
     list(APPEND DIRS ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${n}/apps)
 endforeach()
 install(CODE "set(INSTALL_DIRS \"${DIRS}\")\ninclude(\"${CMAKE_CURRENT_SOURCE_DIR}/install-dirs.cmake\")")
 install(TARGETS calc32 DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES res/calc32.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/copyright DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/calc32)
 set(ICONS ${CMAKE_INSTALL_DATADIR}/icons/hicolor)
 install(FILES res/calc32.svg DESTINATION ${ICONS}/scalable/apps)
 foreach(n 16 22 24 32 48 64 128 256)
@@ -57,6 +58,25 @@ foreach(n 16 22 24 32 48 64 128 256)
 endforeach()
 add_custom_target(uninstall COMMAND ${CMAKE_COMMAND}
     -DMANIFEST=${CMAKE_BINARY_DIR}/install_manifest.txt -P ${CMAKE_SOURCE_DIR}/uninstall.cmake)
+
+# Debian package: cpack --config build/CPackConfig.cmake
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_STRIP_FILES ON)
+set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/fix-permissions.cmake")
+set(CPACK_PACKAGE_CONTACT "ksrp1984 <73793780+ksrp1984@users.noreply.github.com>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "classic Windows XP-style calculator")
+set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Standard and scientific modes, Hex/Oct/Bin, statistics and unit conversion
+with 32-digit precision. Light, dark and classic themes,
+English and Russian interface.")
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION math)
+set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/ksrp1984/calc32")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)              # library dependencies are found automatically
+if(QT_VERSION_MAJOR EQUAL 6)
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS qt6-wayland)
+endif()
+include(CPack)
 
 # Tests: ctest --output-on-failure
 option(BUILD_TESTS "Build the tests" ON)

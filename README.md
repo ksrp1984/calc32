@@ -17,7 +17,14 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 
 ## Installation
 
-On Debian or Ubuntu:
+**Package** for Debian 12 / 13 and Ubuntu 24.04 (amd64), any desktop: download the `.deb` from
+[Releases](https://github.com/ksrp1984/calc32/releases) and run
+
+    sudo apt install ./calc32_*_amd64.deb
+
+To remove it: `sudo apt remove calc32`.
+
+**From source** on Debian or Ubuntu:
 
     sudo apt install cmake g++ qt6-base-dev
     cmake -S . -B build && cmake --build build -j

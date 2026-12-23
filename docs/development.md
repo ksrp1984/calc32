@@ -45,6 +45,14 @@ Live comparison with the original under Wine: see `tools/build-oracle.sh`.
 `install-dirs.cmake` creates directories with mode 755 whatever the umask is: an unreadable
 `/usr/local/share/applications` can cause 100% CPU load in KDE Plasma. `uninstall.cmake` also removes directories left empty.
 
+## Debian package
+
+    cd build && cpack
+
+The package works with the same or a newer Qt than it was built with, so GitHub Actions (`.github/workflows/build.yml`) builds it
+on Debian 12, then installs, starts and removes it on Debian 12, Debian 13 and Ubuntu 24.04.
+Pushing a tag such as `v1.0` creates a draft release with the package. The version comes from `project()` in `CMakeLists.txt`.
+
 ## Documentation
 
 `README.md` is the main version; update `README.ru.md` along with it. Files in `docs/` are kept in English only.
