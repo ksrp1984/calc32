@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Calc32
+Name[ru]=Калькулятор Calc32
+GenericName=Calculator
+GenericName[ru]=Калькулятор
+Comment=Classic calculator in the style of Windows XP
+Comment[ru]=Классический калькулятор в стиле Windows XP
+Keywords=calculator;math;scientific;hex;xp;windows;
+Keywords[ru]=калькулятор;счёт;проценты;инженерный;xp;windows;
+Exec=calc32
+Icon=calc32
+StartupWMClass=calc32
+Categories=Qt;Utility;Calculator;

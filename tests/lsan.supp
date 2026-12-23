@@ -1,0 +1,3 @@
+# When Ratpack throws (division by zero, ln 0) it leaks intermediate numbers, some hundred bytes.
+# engine/ itself does not allocate with malloc.
+leak:zmalloc

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="#262c38"/></linearGradient>
+<linearGradient id="lcd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3efdc"/><stop offset="1" stop-color="#a5d6b8"/></linearGradient>
+<linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d5dae3"/></linearGradient>
+<linearGradient id="op" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fa8ff"/><stop offset="1" stop-color="#3a74d8"/></linearGradient>
+<linearGradient id="eq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb054"/><stop offset="1" stop-color="#ee7f1d"/></linearGradient>
+</defs>
+<rect x="2" y="0.5" width="12" height="15" rx="2" fill="url(#body)" />
+<rect x="3.5" y="2" width="9" height="4" rx="0.8" fill="url(#lcd)" />
+<rect x="3.5" y="7.3" width="2.5" height="2.7" rx="0.6" fill="url(#key)" />
+<rect x="6.75" y="7.3" width="2.5" height="2.7" rx="0.6" fill="url(#key)" />
+<rect x="10.0" y="7.3" width="2.5" height="2.7" rx="0.6" fill="url(#op)" />
+<rect x="3.5" y="10.7" width="2.5" height="2.7" rx="0.6" fill="url(#key)" />
+<rect x="6.75" y="10.7" width="2.5" height="2.7" rx="0.6" fill="url(#key)" />
+<rect x="10.0" y="10.7" width="2.5" height="2.7" rx="0.6" fill="url(#eq)" />
+</svg>

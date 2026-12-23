@@ -1,0 +1,729 @@
+/*
+ * Port of winmain.c from ReactOS Calc (Copyright 2007-2017 Carlo Bramini) without Win32.
+ * License: GNU LGPL 2.1 or later, same as the original file.
+ *
+ * The order of actions in core_command() follows DlgMainProc on purpose.
+ * What the original sent through PostMessage is executed immediately.
+ */
+#include "backend.h"            // engine/ (Ratpack) or tests/reactos-engine/ (double)
+#include "conv_table.h"
+#include "calc_core.h"
+#include "tables.inc"
+
+calc_t calc;
+extern "C" { int calc_fixes = 1; }
+
+static int  flag_inv, flag_hyp, stat_open;
+static int  function_result;    /* the display shows a function result, not a typed number */
+static int  text_is_result;     /* the same for the current command: calc.code already has the value */
+static char lcd[MAX_CALC_SIZE * 4 + 16];
+static char paren_text[16];
+static char error_text[64] = "Error";
+
+static void core_command(int idc);
+
+/* ---------- display ---------- */
+
+static void update_lcd_display(void)
+{
+    char tmp[MAX_CALC_SIZE * 2 + 2];
+    char *out = lcd, *p, *dot;
+    int  sep, group, left;
+
+    snprintf(tmp, sizeof(tmp), "%s", calc.buffer[0] ? calc.buffer : "0");
+    if (calc.base == IDC_RADIO_DEC && !calc.is_nan && !strchr(tmp, '.'))
+        strcat(tmp, ".");
+
+    sep   = calc.usesep && !calc.sci_in && !calc.sci_out && !calc.is_nan;
+    group = (calc.base == IDC_RADIO_HEX || calc.base == IDC_RADIO_BIN) ? 4 : 3;
+    dot   = strchr(tmp, '.');
+    if (!dot) dot = tmp + strlen(tmp);
+
+    for (p = tmp; *p; p++) {
+        if (p == dot) {
+            out += sprintf(out, "%s", calc.sDecimal);
+            continue;
+        }
+        *out++ = *p;
+        left = (int)(dot - p) - 1;      /* digits between this one and the point */
+        if (sep && p < dot && left > 0 && left % group == 0 && *p != '-')
+            out += sprintf(out, "%s", calc.base == IDC_RADIO_DEC ? calc.sThousand : " ");
+    }
+    *out = '\0';
+}
+
+static void update_parent_display(void)
+{
+    int n = eval_parent_count();
+    if (n) snprintf(paren_text, sizeof(paren_text), "(=%d", n);
+    else   paren_text[0] = '\0';
+}
+
+static void build_operand(int idc)
+{
+    unsigned int i = 0;
+    unsigned int n;
+    char *end = calc.buffer + sizeof(calc.buffer);
+
+    if (idc == IDC_BUTTON_DOT) {
+        if (calc.buffer == calc.ptr) {
+            *calc.ptr++ = '0';
+            *calc.ptr++ = '.';
+            *calc.ptr   = '\0';
+            update_lcd_display();
+            return;
+        }
+        if (strchr(calc.buffer, '.') != NULL)
+            return;
+    }
+    if (idc != IDC_STATIC)
+        while (idc != key2code[i].idc) i++;
+
+    n = calc.ptr - calc.buffer;
+    if (idc == IDC_BUTTON_0 && n == 0) {
+        strcpy(calc.buffer, "0");
+        update_lcd_display();
+        return;
+    }
+    switch (calc.base) {
+    case IDC_RADIO_HEX: if (n >= 16) return; break;
+    case IDC_RADIO_OCT: if (n >= 22) return; break;
+    case IDC_RADIO_BIN: if (n >= 64) return; break;
+    case IDC_RADIO_DEC:
+        if (n >= SIZEOF(calc.buffer)-1)
+            return;
+        if (DEC_INPUT_LIMIT && !calc.sci_in) {
+            /* the engine would not keep more digits anyway */
+            const char *p = calc.buffer;
+            int digits = 0;
+            while (p < calc.ptr && (*p == '-' || *p == '0' || *p == '.')) p++;
+            for (; p < calc.ptr; p++) digits += *p != '.';
+            if (digits >= DEC_INPUT_LIMIT && idc != IDC_BUTTON_DOT)
+                return;
+        }
+        if (calc.sci_in) {
+            if (idc != IDC_STATIC)
+                calc.esp = (calc.esp * 10 + (key2code[i].key-'0')) % LOCAL_EXP_SIZE;
+            if (calc.ptr == calc.buffer)
+                snprintf(calc.ptr, end - calc.ptr, "0.e%+d", calc.esp);
+            else {
+                if (!strchr(calc.buffer, '.'))
+                    *calc.ptr++ = '.';
+                snprintf(calc.ptr, end - calc.ptr, "e%+d", calc.esp);
+            }
+            update_lcd_display();
+            return;
+        }
+        break;
+    }
+    *calc.ptr++ = key2code[i].key;
+    *calc.ptr   = '\0';
+    update_lcd_display();
+}
+
+static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int base)
+{
+    if (calc_fixes && base == IDC_RADIO_DEC && !num_is_finite(rpn))
+        calc.is_nan = TRUE;
+    if (calc.is_nan) {
+        rpn_zero(&calc.code);
+        snprintf(buffer, size, "%s", error_text);
+        return;
+    }
+    prepare_rpn_result_2(rpn, buffer, size, base);
+}
+
+static void set_rpn_result(calc_number_t *rpn)
+{
+    calc.sci_in = FALSE;
+    prepare_rpn_result(rpn, calc.buffer, SIZEOF(calc.buffer), calc.base);
+    calc.ptr = calc.buffer + strlen(calc.buffer);
+    update_lcd_display();
+    update_parent_display();
+}
+
+static void display_rpn_result(calc_number_t *rpn)
+{
+    set_rpn_result(rpn);
+    calc.ptr = calc.buffer;
+}
+
+static void convert_text2number(calc_number_t *a)
+{
+    if (calc.buffer == calc.ptr) {
+        if (!strcmp(calc.buffer, "0.") || !strcmp(calc.buffer, "0"))
+            rpn_zero(a);
+        else
+            rpn_copy(a, &calc.code);
+        return;
+    }
+    /* The original parsed the displayed text and lost the digits not shown */
+    if (calc_fixes && text_is_result) {
+        rpn_copy(a, &calc.code);
+        return;
+    }
+    rpn_zero(a);
+    convert_text2number_2(a);
+}
+
+/* ---------- memory and modes ---------- */
+
+/* Converts the memory to the current number base (the original does not do this) */
+static void memory_to_current_base(void)
+{
+    if (!calc_fixes || calc.memory.base == calc.base) return;
+    num_change_base(&calc.memory.number, calc.memory.base, calc.base);
+    calc.memory.base = calc.base;
+}
+
+static void run_mem_op(calc_number_t *c, unsigned int op)
+{
+    calc_node_t cn;
+    memory_to_current_base();
+    cn.number = *c;
+    cn.base = calc.base;
+    run_operator(&calc.memory, &calc.memory, &cn, op);
+    calc.is_memory = TRUE;
+}
+static void run_mp(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_ADD); }
+static void run_mm(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_SUB); }
+
+static void run_ms(calc_number_t *c)
+{
+    rpn_copy(&calc.memory.number, c);
+    calc.memory.base = calc.base;
+    calc.is_memory = !rpn_is_zero(&calc.memory.number);
+}
+
+static void run_mw(calc_number_t *c)
+{
+    calc_number_t tmp;
+    memory_to_current_base();
+    rpn_copy(&tmp, &calc.memory.number);
+    rpn_copy(&calc.memory.number, c);
+    calc.memory.base = calc.base;
+    if (calc.is_memory)
+        rpn_copy(c, &tmp);
+    calc.is_memory = !rpn_is_zero(&calc.memory.number);
+}
+
+static void run_fe(calc_number_t *c) { (void)c; calc.sci_out = !calc.sci_out; }
+
+static void run_canc(calc_number_t *c)
+{
+    flush_postfix();
+    rpn_zero(c);
+    calc.sci_out = FALSE;
+    calc.sci_in  = FALSE;
+    flag_inv = flag_hyp = 0;
+}
+
+static void run_rpar(calc_number_t *c) { exec_closeparent(c); }
+static void run_lpar(calc_number_t *c) { exec_infix2postfix(c, RPN_OPERATOR_PARENT); }
+
+/* ---------- statistics ---------- */
+
+static void run_dat_sta(calc_number_t *a)
+{
+    statistic_t *s = new statistic_t, *p = calc.stat;
+
+    rpn_copy(&s->num, a);
+    s->base = calc.base;
+    s->next = NULL;
+    if (p == NULL)
+        calc.stat = s;
+    else {
+        while (p->next != NULL) p = (statistic_t *)p->next;
+        p->next = s;
+    }
+}
+
+static statistic_t *stat_item(int n)
+{
+    statistic_t *p = calc.stat;
+    while (p != NULL && n-- > 0) p = (statistic_t *)p->next;
+    return p;
+}
+
+int calc_stat_count(void)
+{
+    int n = 0;
+    statistic_t *p;
+    for (p = calc.stat; p != NULL; p = (statistic_t *)p->next) n++;
+    return n;
+}
+
+void core_stat_clear(void)
+{
+    while (calc.stat != NULL) {
+        statistic_t *s = calc.stat;
+        calc.stat = (statistic_t *)s->next;
+        delete s;
+    }
+}
+
+void core_stat_delete(int n)
+{
+    statistic_t *s = stat_item(n);
+    if (s == NULL) return;
+    if (n == 0) calc.stat = (statistic_t *)s->next;
+    else        stat_item(n - 1)->next = s->next;
+    delete s;
+}
+
+void core_stat_text(int n, char *dst, int size)
+{
+    statistic_t *s = stat_item(n);
+    dst[0] = '\0';
+    if (s != NULL) prepare_rpn_result_2(&s->num, dst, size, s->base);
+}
+
+void core_stat_load(int n)
+{
+    statistic_t *p = stat_item(n);
+    if (p == NULL) return;
+    rpn_copy(&calc.code, &p->num);
+    num_change_base(&calc.code, p->base, calc.base);
+    calc.is_nan = FALSE;
+    display_rpn_result(&calc.code);
+}
+
+void core_stat_open(int open)
+{
+    stat_open = open;
+    if (!open) core_stat_clear();
+}
+int core_stat_is_open(void) { return stat_open; }
+
+/* ---------- pasting and unit conversion ---------- */
+
+static calc_number_t formula_arg;       /* exact value for $ */
+
+/* Runs one command of the string. Returns a pointer to the rest. */
+static const char *sequence_step(const char *ptr)
+{
+    unsigned int x;
+    int ch = (unsigned char)*ptr++;
+
+    if (ch >= 'a' && ch <= 'z') ch += 'A' - 'a';
+    if (ch == '\\')
+        core_command(IDC_BUTTON_DAT);
+    else if (ch == ':') {
+        ch = *ptr;
+        if (ch != '\0') ptr++;
+        if (ch >= 'a' && ch <= 'z') ch += 'A' - 'a';
+        switch (ch) {
+        case 'C': core_command(IDC_BUTTON_MC); break;
+        case 'E': core_command(IDC_BUTTON_EXP); break;
+        case 'M': core_command(IDC_BUTTON_MS); break;
+        case 'P': core_command(IDC_BUTTON_MP); break;
+        case 'Q': core_command(IDC_BUTTON_CANC); break;
+        case 'R': core_command(IDC_BUTTON_MR); break;
+        }
+    } else if (ch == '$') {
+        strcpy(calc.buffer, calc.source);
+        calc.ptr = calc.buffer + strlen(calc.buffer);
+        if (calc_fixes) {
+            rpn_copy(&calc.code, &formula_arg);
+            function_result = 1;
+        }
+    } else {
+        for (x = 0; x < SIZEOF(key2code); x++) {
+            if (!(key2code[x].mask & BITMASK_IS_ASCII) || (key2code[x].mask & BITMASK_IS_CTRL))
+                continue;
+            if (key2code[x].key == ch) {
+                core_command(key2code[x].idc);
+                break;
+            }
+        }
+    }
+    return ptr;
+}
+
+void core_paste(const char *text)
+{
+    if (!text || !*text) return;
+    core_command(IDC_BUTTON_CE);
+    while (*text) text = sequence_step(text);
+}
+
+static void run_formula(const char *formula)
+{
+    char        str[128];
+    const char *p = str;
+
+    snprintf(str, sizeof(str), "(%s)", formula);
+    text_is_result = function_result;
+    convert_text2number(&formula_arg);
+    snprintf(calc.source, sizeof(calc.source), "%s", calc.buffer[0] ? calc.buffer : "0");
+    calc.ptr = calc.buffer;
+    calc.buffer[0] = '\0';
+    while (*p && !calc.is_nan) p = sequence_step(p);
+}
+
+void core_convert(int category, int from, int to)
+{
+    if (from == to) return;
+    if (calc.is_nan) {
+        if (!calc_fixes) {          /* the original silently clears the buffer */
+            calc.ptr = calc.buffer;
+            calc.buffer[0] = '\0';
+        }
+        return;
+    }
+    run_formula(conv_table[category].items[from].formula_from);
+    if (!calc.is_nan)
+        run_formula(conv_table[category].items[to].formula_to);
+}
+
+/* ---------- commands ---------- */
+
+static int get_modifiers(void)
+{
+    return (flag_inv ? MODIFIER_INV : 0) | (flag_hyp ? MODIFIER_HYP : 0);
+}
+
+static void run_binary(int idc)
+{
+    unsigned int x;
+
+    if (calc.is_nan) return;
+    if (flag_inv) {
+        int sim = 0;
+        if (idc == IDC_BUTTON_LSH) sim = IDC_BUTTON_RSH;
+        if (idc == IDC_BUTTON_XeY) sim = IDC_BUTTON_XrY;
+        if (sim) {
+            flag_inv = 0;
+            run_binary(sim);
+            return;
+        }
+    }
+    for (x = 0; x < SIZEOF(operator_codes); x++)
+        if (idc == operator_codes[x]) break;
+
+    convert_text2number(&calc.code);
+    if (calc.ptr == calc.buffer) {
+        if (calc.last_operator != x) {
+            if (x != RPN_OPERATOR_EQUAL)
+                exec_change_infix();
+        } else if (x == RPN_OPERATOR_EQUAL) {
+            exec_infix2postfix(&calc.code, calc.prev_operator);
+            rpn_copy(&calc.code, &calc.prev);
+        } else
+            return;
+    }
+    if (exec_infix2postfix(&calc.code, x))
+        display_rpn_result(&calc.code);
+}
+
+static void run_function(int idc)
+{
+    const function_table_t *f = NULL;
+    rpn_callback1 cb = NULL;
+    unsigned int  x;
+
+    for (x = 0; x < SIZEOF(function_table); x++)
+        if (idc == function_table[x].idc) { f = &function_table[x]; break; }
+    if (!f || (calc.is_nan && f->check_nan)) return;
+    calc.is_nan = FALSE;
+
+    switch (get_modifiers() & f->range) {
+    case 0:                         cb = f->direct;  break;
+    case MODIFIER_INV:              cb = f->inverse; break;
+    case MODIFIER_HYP:              cb = f->hyperb;  break;
+    case MODIFIER_INV|MODIFIER_HYP: cb = f->inv_hyp; break;
+    }
+    if (cb == NULL) return;
+
+    convert_text2number(&calc.code);
+    cb(&calc.code);
+    set_rpn_result(&calc.code);
+    if (f->range & NO_CHAIN)     calc.ptr = calc.buffer;
+    else                         function_result = 1;
+    if (f->range & MODIFIER_INV) flag_inv = 0;
+    if (f->range & MODIFIER_HYP) flag_hyp = 0;
+}
+
+static void run_back(void)
+{
+    if (calc.is_nan) return;
+    if (calc_fixes && text_is_result) return;   /* as in XP: Back edits typed numbers only */
+    if (calc.sci_in) {
+        if (calc.esp == 0) {
+            char *e = strchr(calc.ptr, 'e');
+            calc.sci_in = FALSE;
+            if (e) *e = '\0';
+            update_lcd_display();
+        } else {
+            calc.esp /= 10;
+            build_operand(IDC_STATIC);
+        }
+    } else if (calc.ptr != calc.buffer) {
+        *--calc.ptr = '\0';
+        if (!strcmp(calc.buffer, "-") || !strcmp(calc.buffer, "-0") || !strcmp(calc.buffer, "0")) {
+            calc.ptr = calc.buffer;
+            calc.buffer[0] = '\0';
+        }
+        update_lcd_display();
+    }
+}
+
+static void run_sign(void)
+{
+    if (calc.sci_in) {
+        calc.esp = 0 - calc.esp;
+        build_operand(IDC_STATIC);
+        return;
+    }
+    if (calc.is_nan || calc.buffer[0] == '\0') return;
+
+    if (calc.buffer[0] == '-') {
+        memmove(calc.buffer, calc.buffer+1, sizeof(calc.buffer)-1);
+        if (calc.buffer != calc.ptr) calc.ptr--;
+    } else {
+        if (calc.buffer[0] == '0' && calc.buffer[1] != '.') return;
+        memmove(calc.buffer+1, calc.buffer, sizeof(calc.buffer)-1);
+        calc.buffer[sizeof(calc.buffer)-1] = '\0';
+        calc.buffer[0] = '-';
+        if (calc.buffer != calc.ptr && calc.ptr < calc.buffer + sizeof(calc.buffer) - 1)
+            calc.ptr++;
+    }
+    if (calc.buffer == calc.ptr || text_is_result) {
+        rpn_sign(&calc.code);
+        function_result = text_is_result;
+    }
+    update_lcd_display();
+}
+
+static void core_command(int idc)
+{
+    const int   after_function = text_is_result = function_result;
+    const char *old_ptr = calc.ptr;
+    char        old_text[MAX_CALC_SIZE];
+
+    function_result = 0;
+    strcpy(old_text, calc.buffer);
+
+    switch (idc) {
+    case IDC_CHECK_INV: flag_inv = !flag_inv; break;
+    case IDC_CHECK_HYP: flag_hyp = !flag_hyp; break;
+
+    case IDC_BUTTON_CE: {
+        calc_number_t tmp;
+        rpn_zero(&tmp);
+        display_rpn_result(&tmp);
+        break;
+    }
+    case IDC_RADIO_DEC: case IDC_RADIO_HEX: case IDC_RADIO_OCT: case IDC_RADIO_BIN:
+        calc.is_nan = FALSE;
+        if ((int)calc.base != idc) {
+            convert_text2number(&calc.code);
+            convert_real_integer(idc);
+            calc.base = idc;
+            display_rpn_result(&calc.code);
+        }
+        break;
+    case IDC_RADIO_DEG: case IDC_RADIO_RAD: case IDC_RADIO_GRAD:
+        calc.degr = idc;
+        calc.is_nan = FALSE;
+        break;
+    case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
+        calc.size = idc;
+        calc.is_nan = FALSE;
+        convert_text2number(&calc.code);
+        apply_int_mask(&calc.code);
+        display_rpn_result(&calc.code);
+        break;
+
+    case IDC_BUTTON_0: case IDC_BUTTON_1: case IDC_BUTTON_2: case IDC_BUTTON_3:
+    case IDC_BUTTON_4: case IDC_BUTTON_5: case IDC_BUTTON_6: case IDC_BUTTON_7:
+    case IDC_BUTTON_8: case IDC_BUTTON_9: case IDC_BUTTON_DOT:
+    case IDC_BUTTON_A: case IDC_BUTTON_B: case IDC_BUTTON_C:
+    case IDC_BUTTON_D: case IDC_BUTTON_E: case IDC_BUTTON_F:
+        if (calc.is_nan) break;
+        /* 9 sqrt 5: a new number, not "35" as in the original */
+        if (calc_fixes && after_function) {
+            calc.ptr = calc.buffer;
+            calc.buffer[0] = '\0';
+        }
+        build_operand(idc);
+        break;
+
+    case IDC_BUTTON_PERCENT: case IDC_BUTTON_ADD: case IDC_BUTTON_SUB:
+    case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD:
+    case IDC_BUTTON_AND: case IDC_BUTTON_OR: case IDC_BUTTON_XOR:
+    case IDC_BUTTON_LSH: case IDC_BUTTON_RSH: case IDC_BUTTON_EQU:
+    case IDC_BUTTON_XeY: case IDC_BUTTON_XrY:
+        run_binary(idc);
+        break;
+
+    case IDC_BUTTON_BACK: run_back(); break;
+    case IDC_BUTTON_SIGN: run_sign(); break;
+    case IDC_BUTTON_MC:
+        rpn_zero(&calc.memory.number);
+        calc.is_memory = FALSE;
+        break;
+    case IDC_BUTTON_MR:
+        if (calc.is_memory) {
+            calc.is_nan = FALSE;
+            memory_to_current_base();
+            rpn_copy(&calc.code, &calc.memory.number);
+            display_rpn_result(&calc.code);
+        }
+        break;
+    case IDC_BUTTON_EXP:
+        if (calc.sci_in || calc.is_nan || calc.buffer == calc.ptr) break;
+        if (calc_fixes && strchr(calc.buffer, 'e')) break;     /* already has an exponent: 1.5e+20 */
+        calc.sci_in = TRUE;
+        calc.esp = 0;
+        build_operand(IDC_STATIC);
+        break;
+    case IDC_BUTTON_STA:
+        stat_open = 1;
+        break;
+    default:
+        run_function(idc);
+        break;
+    }
+    /* the command left the display alone (Rad, MC, repeated =): it still shows a result */
+    if (after_function && calc.ptr == old_ptr && !strcmp(old_text, calc.buffer))
+        function_result = 1;
+}
+
+/* ---------- public interface ---------- */
+
+static BYTE base_mask(void)
+{
+    switch (calc.base) {
+    case IDC_RADIO_HEX: return BITMASK_HEX_MASK;
+    case IDC_RADIO_OCT: return BITMASK_OCT_MASK;
+    case IDC_RADIO_BIN: return BITMASK_BIN_MASK;
+    default:            return BITMASK_DEC_MASK;
+    }
+}
+
+int core_enabled(int idc)
+{
+    unsigned int x;
+    int result = 1;
+    /* if a button is in the table twice, the last entry wins */
+    for (x = 0; x < SIZEOF(key2code); x++)
+        if (key2code[x].idc == idc)
+            result = (key2code[x].mask & BITMASK_IS_STATS) ? stat_open
+                                                           : !!(key2code[x].mask & base_mask());
+    return result;
+}
+
+int core_visible(int idc)
+{
+    unsigned int x;
+    for (x = 0; x < SIZEOF(radio_setup); x++)
+        if (radio_setup[x].idc == idc)
+            return !!(radio_setup[x].mask & base_mask());
+    return 1;
+}
+
+int core_checked(int idc)
+{
+    if (idc == IDC_CHECK_INV) return flag_inv;
+    if (idc == IDC_CHECK_HYP) return flag_hyp;
+    return idc == (int)calc.base || idc == (int)calc.size || idc == (int)calc.degr;
+}
+
+int core_color(int idc)
+{
+    unsigned int x;
+    if (idc == IDC_BUTTON_RX && calc.layout != CALC_LAYOUT_SCIENTIFIC)
+        return CALC_CLR_BLUE;
+    for (x = 0; x < SIZEOF(key2code); x++)
+        if (key2code[x].idc == idc) return key2code[x].col;
+    return -1;
+}
+
+int core_press(int idc)
+{
+    if (!core_enabled(idc) || !core_visible(idc)) return 0;
+    core_command(idc);
+    return 1;
+}
+
+int core_key(int ch, int vk, int ctrl, int (*exists)(int, void *), void *ctx)
+{
+    unsigned int x;
+
+    for (x = 0; x < SIZEOF(key2code); x++) {
+        const key3code_t *k = &key2code[x];
+        int hit;
+        if (k->mask & BITMASK_IS_ASCII)
+            hit = (k->mask & BITMASK_IS_CTRL) ? (ctrl && ctrl - 'A' + 1 == k->key)
+                                              : (!ctrl && ch && ch == k->key);
+        else
+            hit = vk && vk == k->key;
+        if (hit && exists(k->idc, ctx)) return k->idc;
+    }
+    if (calc.layout == CALC_LAYOUT_SCIENTIFIC && vk) {
+        const key2code_t *k = (calc.base == IDC_RADIO_DEC) ? key2code_base10 : key2code_base16;
+        x = (calc.base == IDC_RADIO_DEC) ? SIZEOF(key2code_base10) : SIZEOF(key2code_base16);
+        for (; x--; k++)
+            if (k->key == vk) return k->idc;
+    }
+    return 0;
+}
+
+const char *core_display(void) { return lcd; }
+const char *core_paren(void)   { return paren_text; }
+const char *core_memory(void)  { return calc.is_memory ? "M" : ""; }
+int  core_layout(void)         { return calc.layout; }
+int  core_grouping(void)       { return calc.usesep; }
+
+void core_copy_text(char *dst, int size)
+{
+    snprintf(dst, size, "%s", lcd);
+    /* drop the trailing separator if there is no fractional part */
+    if (!calc.is_nan && calc.base == IDC_RADIO_DEC && !strchr(calc.buffer, '.'))
+        dst[strlen(dst) - strlen(calc.sDecimal)] = '\0';
+}
+
+void core_set_grouping(int on) { calc.usesep = !!on; update_lcd_display(); }
+
+void core_set_locale(const char *decimal, const char *thousand)
+{
+    snprintf(calc.sDecimal,  sizeof(calc.sDecimal),  "%s", decimal);
+    snprintf(calc.sThousand, sizeof(calc.sThousand), "%s", thousand);
+    update_lcd_display();
+}
+
+void core_set_error_text(const char *text) { snprintf(error_text, sizeof(error_text), "%s", text); }
+
+void core_set_layout(int layout)
+{
+    core_stat_open(0);
+    flag_inv = flag_hyp = 0;
+    calc.layout = layout;
+    rpn_zero(&calc.code);
+    calc.sci_out = FALSE;
+    calc.base = IDC_RADIO_DEC;
+    calc.size = IDC_RADIO_QWORD;
+    calc.degr = IDC_RADIO_DEG;
+    calc.ptr  = calc.buffer;
+    calc.is_nan = FALSE;
+    display_rpn_result(&calc.code);
+}
+
+void core_reset(void)
+{
+    char dec[8], tho[8];
+
+    flush_postfix();
+    core_stat_clear();
+    memcpy(dec, calc.sDecimal, 8);
+    memcpy(tho, calc.sThousand, 8);
+    calc = calc_t();
+    memcpy(calc.sDecimal,  dec[0] ? dec : ".", dec[0] ? 8 : 2);
+    memcpy(calc.sThousand, tho[0] ? tho : ",", tho[0] ? 8 : 2);
+    calc.memory.base = calc_fixes ? IDC_RADIO_DEC : 0;
+    function_result = text_is_result = 0;
+    rpn_zero(&formula_arg);
+    start_rpn_engine();
+    core_set_layout(CALC_LAYOUT_STANDARD);
+}

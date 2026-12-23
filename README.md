@@ -1,0 +1,61 @@
+**English** | [Русский](README.ru.md)
+
+# Calc32
+
+A classic Windows XP-style calculator for Linux, built with Qt.
+
+![Light theme](docs/light.png)
+![Dark theme](docs/dark.png)
+
+## Features
+
+* Standard and scientific modes, Hex / Oct / Bin, statistics, unit conversion
+* 32-digit precision: `0.1 + 0.2 - 0.3` is exactly 0, `1 / 3 * 3` is exactly 1. Numbers up to almost 10^10000
+* Light, dark and classic themes (`View -> Theme`)
+* Keyboard input; select and copy the whole number or any part of it
+* English and Russian interface, chosen by the system language
+
+## Installation
+
+On Debian or Ubuntu:
+
+    sudo apt install cmake g++ qt6-base-dev
+    cmake -S . -B build && cmake --build build -j
+    sudo cmake --install build                       # for all users, into /usr/local
+
+For the current user only, without sudo: `cmake --install build --prefix ~/.local`.
+To try it without installing: `./build/calc32`. Qt 5 (`qtbase5-dev`) works too.
+
+To uninstall: `sudo cmake --build build --target uninstall` (keep the `build` directory, it holds the list of installed files).
+
+## Differences from the Windows XP calculator
+
+* `2 + 2 * 2 =` in standard mode gives 6 (operator precedence). XP calculated from left to right: 8.
+* `200 + 10 %` shows 220 right away. XP shows 20 first, and 220 after `=`.
+
+## Development
+
+The project layout, tests and comparison with the original are described in [docs/development.md](docs/development.md).
+
+## Origins
+
+Calc32 started as a port of the [ReactOS](https://reactos.org) calculator. The button logic, window layout,
+interface texts and unit conversion tables come from it. ReactOS Calc was written by Carlo Bramini.
+The [bugs found in it](docs/reactos-bugs.md) are fixed here.
+
+Calculations are done by [Ratpack](https://github.com/microsoft/calculator), the exact arithmetic library
+of the Windows calculator, open-sourced by Microsoft.
+
+Everything else - the Qt window, themes, the wrapper around Ratpack, tests, icon and installation, as well as
+the porting of the ReactOS code itself - was written by Claude (an AI model made by Anthropic) following the requests
+and feedback of the project owner, who set the tasks, tried the program on his own system and found bugs.
+
+This project is not affiliated with or endorsed by Microsoft, ReactOS or Anthropic. Windows is a trademark of Microsoft.
+
+## License
+
+GNU LGPL 2.1 or later, see [LICENSE](LICENSE).
+
+* ReactOS Calc: © 2007-2017 Carlo Bramini, LGPL 2.1 or later (according to the file headers). Taken from ReactOS commit
+  `2f40c31e5e7cbee91ebfa69e0c4394455198c664`; the `copying.txt` (GPL 2) found next to it is kept as `tests/reactos-engine/COPYING`.
+* Ratpack: © Microsoft Corporation, [MIT](third_party/ratpack/LICENSE).

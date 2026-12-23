@@ -1,0 +1,6 @@
+build*/
+tools/oracle-build/
+__pycache__/
+.cache/
+CMakeLists.txt.user
+*.kate-swp

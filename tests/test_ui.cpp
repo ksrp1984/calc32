@@ -1,0 +1,309 @@
+// Window tests: mouse, keyboard, menus, clipboard, layout.
+#include "keys.h"
+#include "mainwindow.h"
+#include "theme.h"
+#include <QtWidgets>
+
+class TestUi : public QObject
+{
+    Q_OBJECT
+    MainWindow *w = nullptr;
+    QString lcd() const { return qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT))->text(); }
+    void click(const QString &keys)
+    {
+        for (const QString &k : splitKeys(keys)) {
+            QWidget *b = w->control(keyId(k));
+            QVERIFY2(b, qPrintable(k));
+            QTest::mouseClick(b, Qt::LeftButton);
+        }
+    }
+    void open(int layout, bool russian = true)
+    {
+        delete w;
+        core_reset(); core_set_layout(layout);
+        w = new MainWindow(russian);
+        w->show();
+    }
+private slots:
+    void initTestCase()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("calc32-test"));
+        QStandardPaths::setTestModeEnabled(true);
+        applyTheme(Theme::Light);
+        QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
+        applyLocale(QLocale());
+    }
+    void cleanupTestCase() { delete w; }
+
+    void mouse()
+    {
+        open(LAYOUT_STANDARD);
+        click(QStringLiteral("12.5 * 8 ="));  QCOMPARE(lcd(), QStringLiteral("100,"));
+        click(QStringLiteral("c 7 / 2 ="));   QCOMPARE(lcd(), QStringLiteral("3,5"));
+        click(QStringLiteral("5 ms"));        QCOMPARE(qobject_cast<QLabel *>(w->control(IDC_TEXT_MEMORY))->text(), QStringLiteral("M"));
+        click(QStringLiteral("c 1 / 0 ="));   QCOMPARE(lcd(), QString::fromUtf8("Ошибка"));
+    }
+
+    void keyboard()
+    {
+        open(LAYOUT_STANDARD);
+        QTest::keyClicks(w, QStringLiteral("12,5*8"));
+        QTest::keyClick(w, Qt::Key_Return);    QCOMPARE(lcd(), QStringLiteral("100,"));
+        QTest::keyClick(w, Qt::Key_Escape);    QCOMPARE(lcd(), QStringLiteral("0,"));
+        QTest::keyClicks(w, QStringLiteral("99"));
+        QTest::keyClick(w, Qt::Key_Backspace); QCOMPARE(lcd(), QStringLiteral("9,"));
+        QTest::keyClicks(w, QStringLiteral("@")); QCOMPARE(lcd(), QStringLiteral("3,"));
+        QTest::keyClick(w, Qt::Key_F9);        QCOMPARE(lcd(), QStringLiteral("-3,"));
+        QTest::keyClick(w, Qt::Key_Enter, Qt::KeypadModifier);
+    }
+
+    void scientificKeyboard()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        QTest::keyClicks(w, QStringLiteral("30s"));  QCOMPARE(lcd(), QStringLiteral("0,5"));
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTest::keyClicks(w, QStringLiteral("255"));
+        QTest::keyClick(w, Qt::Key_F5);              QCOMPARE(lcd(), QStringLiteral("FF"));
+        QTest::keyClicks(w, QStringLiteral("ab"));   QCOMPARE(lcd(), QStringLiteral("AB"));
+        QVERIFY(!w->control(IDC_BUTTON_SIN)->isEnabled());
+        QVERIFY(w->control(IDC_RADIO_QWORD)->isVisible());
+        QVERIFY(!w->control(IDC_RADIO_DEG)->isVisible());
+        QTest::keyClick(w, Qt::Key_F8);              QCOMPARE(lcd(), QStringLiteral("10101011"));
+        QVERIFY(!w->control(IDC_BUTTON_2)->isEnabled());
+        QTest::keyClicks(w, QStringLiteral("2"));    QCOMPARE(lcd(), QStringLiteral("10101011"));
+        QTest::keyClick(w, Qt::Key_F6);
+        QVERIFY(w->control(IDC_BUTTON_SIN)->isEnabled());
+    }
+
+    void menuSwitchesModes()
+    {
+        open(LAYOUT_STANDARD);
+        auto trigger = [this](const char *name) {
+            for (QAction *a : w->menuBar()->findChildren<QAction *>())
+                if (a->text().remove(QLatin1Char('&')).startsWith(QString::fromUtf8(name))) { a->trigger(); QCoreApplication::processEvents(); return true; }
+            return false;
+        };
+        QVERIFY(trigger("Инженерный"));  QCOMPARE(core_layout(), int(LAYOUT_SCIENTIFIC)); QVERIFY(w->control(IDC_BUTTON_SIN));
+        QVERIFY(trigger("Двоичный"));    QVERIFY(core_checked(IDC_RADIO_BIN));
+        QVERIFY(trigger("2 байт"));      QVERIFY(core_checked(IDC_RADIO_WORD));
+        QVERIFY(trigger("Перевод"));     QCOMPARE(core_layout(), int(LAYOUT_CONVERSION));
+        QVERIFY(trigger("Обычный"));     QCOMPARE(core_layout(), int(LAYOUT_STANDARD));
+        QVERIFY(trigger("Группировать")); QVERIFY(core_grouping());
+        QVERIFY(trigger("Группировать")); QVERIFY(!core_grouping());
+    }
+
+    void clipboard()
+    {
+        open(LAYOUT_STANDARD);
+        QGuiApplication::clipboard()->setText(QStringLiteral(" 1,5*4= \n"));
+        QTest::keyClick(w, Qt::Key_V, Qt::ControlModifier); QCOMPARE(lcd(), QStringLiteral("6,"));
+        QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier); QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("6"));
+    }
+
+    void selectAndCopy()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        auto *l = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+        QClipboard *cb = QGuiApplication::clipboard();
+        click(QStringLiteral("123456"));
+        // double click: the whole number, without the trailing separator
+        QTest::mouseDClick(l, Qt::LeftButton);
+        QCOMPARE(l->selectedText(), QStringLiteral("123456,"));
+        QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(cb->text(), QStringLiteral("123456"));
+        QVERIFY(l->hasSelectedText());
+        // drag from right to left: a part of the number
+        const int y = l->height() / 2, right = l->width() - 6;
+        QTest::mouseClick(l, Qt::LeftButton, {}, QPoint(20, y));
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        QTest::mousePress(l, Qt::LeftButton, {}, QPoint(right, y));
+        QMouseEvent move(QEvent::MouseMove, QPointF(right - 40, y), l->mapToGlobal(QPoint(right - 40, y)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(l, &move);
+        QTest::mouseRelease(l, Qt::LeftButton, {}, QPoint(right - 40, y));
+        const QString part = l->selectedText();
+        QVERIFY2(!part.isEmpty() && part.size() < 7, qPrintable(part));
+        QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(cb->text(), part);
+        // the keyboard still enters digits after selecting
+        QVERIFY(QApplication::focusWidget() != l);
+        QTest::keyClicks(w, QStringLiteral("7"));
+        QCOMPARE(lcd(), QStringLiteral("1234567,"));
+        QVERIFY(!l->hasSelectedText());
+        // right button
+        emit l->customContextMenuRequested(QPoint(5, 5));
+        auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(m && m->actions().size() == 2);
+        cb->clear();
+        m->actions().at(0)->trigger();
+        QCOMPARE(cb->text(), QStringLiteral("1234567"));
+        m->close();
+    }
+
+    void conversion()
+    {
+        open(LAYOUT_CONVERSION);
+        auto pick = [this](int id, const char *t) {
+            auto *c = qobject_cast<QComboBox *>(w->control(id));
+            const int i = c->findText(QString::fromUtf8(t));
+            if (i < 0) return false;
+            c->setCurrentIndex(i);
+            return true;
+        };
+        QVERIFY(pick(IDC_COMBO_CATEGORY, "Длина"));
+        QVERIFY(pick(IDC_COMBO_FROM, "миля"));
+        QVERIFY(pick(IDC_COMBO_TO, "километр"));
+        click(QStringLiteral("2"));
+        QTest::mouseClick(w->control(IDC_BUTTON_CONVERT), Qt::LeftButton);
+        QCOMPARE(lcd(), QStringLiteral("3,218688"));
+    }
+
+    void statistics()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        QVERIFY(!w->control(IDC_BUTTON_AVE)->isEnabled());
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        QVERIFY(w->statDialog());
+        click(QStringLiteral("1 dat 2 dat 6 dat ave"));
+        QCOMPARE(lcd(), QStringLiteral("3,"));
+        QCOMPARE(w->statDialog()->findChild<QListWidget *>()->count(), 3);
+        w->statDialog()->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!w->statDialog());
+        QVERIFY(!w->control(IDC_BUTTON_AVE)->isEnabled());
+    }
+
+    // nothing overlaps and no label is cut off
+    void layoutIsClean_data()
+    {
+        QTest::addColumn<int>("layout"); QTest::addColumn<bool>("ru"); QTest::addColumn<int>("theme");
+        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int r = 0; r < 2; r++)
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(themeKey(Theme(t))).arg(l).arg(r ? "ru" : "en"))) << l << bool(r) << t;
+    }
+    void layoutIsClean()
+    {
+        QFETCH(int, layout); QFETCH(bool, ru); QFETCH(int, theme);
+        applyTheme(Theme(theme));
+        open(layout, ru);
+        QList<QWidget *> all;
+        for (QObject *o : w->centralWidget()->children()) {
+            auto *c = qobject_cast<QWidget *>(o);
+            if (!c || c->objectName().isEmpty() || !c->isVisible()) continue;
+            QVERIFY2(w->centralWidget()->rect().contains(c->geometry()), qPrintable(c->objectName()));
+            if (auto *b = qobject_cast<QAbstractButton *>(c)) {
+                const int need = b->fontMetrics().horizontalAdvance(b->text()) + (b->isCheckable() ? 18 : 4);
+                QVERIFY2(need <= b->width(), qPrintable(QStringLiteral("text cut off: %1 (%2 > %3)").arg(b->text()).arg(need).arg(b->width())));
+            }
+            for (QWidget *p : all)
+                QVERIFY2(!p->geometry().intersects(c->geometry()), qPrintable(p->objectName() + QLatin1Char(' ') + c->objectName()));
+            all << c;
+        }
+        QVERIFY(all.size() > 20);
+    }
+
+    void longBinaryFits()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        click(QStringLiteral("hex 0 not bin"));
+        core_set_grouping(1); w->command(IDC_BUTTON_FOCUS);
+        auto *l = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+        QCOMPARE(l->text().remove(QLatin1Char(' ')).size(), 64);
+        QVERIFY(l->fontMetrics().horizontalAdvance(l->text()) <= l->contentsRect().width());
+        core_set_grouping(0);
+    }
+
+    // Linux usually lacks Tahoma, so Qt uses the system font; many of them are wider
+    void textFitsInCommonFonts_data()
+    {
+        QTest::addColumn<QString>("family");
+        for (const char *f : { "DejaVu Sans", "Noto Sans", "Liberation Sans", "Ubuntu", "FreeSans" }) QTest::newRow(f) << QString::fromLatin1(f);
+    }
+    void textFitsInCommonFonts()
+    {
+        QFETCH(QString, family);
+        if (!QFontInfo(QFont(family)).family().startsWith(family)) QSKIP("font not installed");
+        QStringList cut;
+        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int ru = 0; ru < 2; ru++) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
+            applyTheme(Theme(t));
+            QFont f = QApplication::font();
+            f.setFamily(family);
+            QApplication::setFont(f);
+            open(l, ru);
+            if (hex) w->command(IDC_RADIO_HEX);
+            for (auto *b : w->centralWidget()->findChildren<QAbstractButton *>()) {
+                if (!b->isVisible()) continue;
+                const int need = b->isCheckable() ? b->sizeHint().width() : b->fontMetrics().horizontalAdvance(b->text()) + 4;
+                if (need > b->width()) cut << QStringLiteral("%1 (%2 > %3)").arg(b->text()).arg(need).arg(b->width());
+            }
+            for (auto *lb : w->centralWidget()->findChildren<QLabel *>())
+                if (lb->fontMetrics().horizontalAdvance(lb->text()) > lb->width()) cut << lb->text();
+        }
+        applyTheme(Theme::Light);
+        cut.removeDuplicates();
+        QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QStringLiteral("; "))));
+    }
+
+    static double luminance(QColor c)
+    {
+        auto f = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.redF()) + 0.7152 * f(c.greenF()) + 0.0722 * f(c.blueF());
+    }
+    static double contrast(QColor a, QColor b)
+    {
+        const double x = luminance(a), y = luminance(b);
+        return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
+    }
+
+    // the menu switches themes on the fly, the choice is saved, the displayed number is kept
+    void themeSwitching()
+    {
+        applyTheme(Theme::Light);
+        open(LAYOUT_SCIENTIFIC);
+        click(QStringLiteral("42"));
+        for (Theme t : { Theme::Dark, Theme::Classic, Theme::Light, Theme::Dark }) {
+            QAction *found = nullptr;
+            for (QAction *a : w->menuBar()->findChildren<QAction *>())
+                if (a->text() == themeTitle(t, true)) found = a;
+            QVERIFY(found);
+            found->trigger();
+            QCoreApplication::processEvents();
+            QVERIFY(currentTheme() == t);
+            QVERIFY(found->isChecked());
+            QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), themeKey(t));
+            QCOMPARE(lcd(), QStringLiteral("42,"));
+        }
+        QVERIFY(themeFromKey(QStringLiteral("no such theme")) == Theme::Light);
+    }
+
+    // by actual pixels: labels of the dark theme are readable (WCAG AA, 4.5:1)
+    void darkIsReadable()
+    {
+        applyTheme(Theme::Dark);
+        open(LAYOUT_SCIENTIFIC);
+        for (int id : { IDC_BUTTON_7, IDC_BUTTON_ADD, IDC_BUTTON_SIN, IDC_TEXT_OUTPUT, IDC_RADIO_HEX, IDC_CHECK_INV }) {
+            QWidget *c = w->control(id);
+            c->ensurePolished();
+            const QImage img = c->grab().toImage();
+            const QColor text = c->palette().color(c->foregroundRole());
+            const QColor back = img.pixelColor(img.width() / 2, 4);
+            QVERIFY2(contrast(text, back) >= 4.5, qPrintable(QStringLiteral("%1: %2 on %3").arg(c->objectName(), text.name(), back.name())));
+        }
+    }
+
+    // window screenshots: SCREENSHOTS=directory ctest
+    void screenshots()
+    {
+        const QString dir = qEnvironmentVariable("SCREENSHOTS");
+        if (dir.isEmpty()) QSKIP("SCREENSHOTS is not set");
+        for (Theme t : { Theme::Light, Theme::Dark, Theme::Classic })
+            for (int l = 0; l < 3; l++) {
+                applyTheme(t);
+                open(l);
+                if (l != LAYOUT_CONVERSION) click(QStringLiteral("1234.5"));
+                if (l == LAYOUT_SCIENTIFIC) click(QStringLiteral("inv"));
+                QTest::qWait(150);
+                w->grab().save(QStringLiteral("%1/%2-%3.png").arg(dir, themeKey(t)).arg(l));
+            }
+    }
+};
+QTEST_MAIN(TestUi)
+#include "test_ui.moc"
