@@ -242,12 +242,40 @@ void convert_text2number_2(calc_number_t *a)
     num_from_i64(a, (long long)u);
 }
 
+// Numbers below 0.1. Ratpack counts the zeros after the point as digits and so drops the last ones;
+// XP shows 32 significant digits and turns to 1.23e-4 only when the number needs more than 35 places.
+static std::string small_number(const Rat &r, const std::string &usual)
+{
+    Rat m(r);
+    if (m.negative()) m.negate();
+    Rat tenth(1); tenth.div(Rat(10));
+    if (!less(m, tenth)) return usual;
+
+    const std::wstring sci = RatToString(m.p, NumberFormat::Scientific, RADIX, PRECISION);
+    const size_t e = sci.find(L"e-");
+    if (e == std::wstring::npos) return usual;
+    int k = std::stoi(sci.substr(e + 2));
+    m.mul(power10(k));                              // now from 1 to 10: all 32 digits are shown
+    if (less(m, Rat(1))) { m.mul(Rat(10)); k++; }
+    const std::wstring t = RatToString(m.p, NumberFormat::Float, RADIX, PRECISION);
+    if (t.size() > 1 && t[1] == L'0') k--;          // 9.99... was rounded up to 10
+    std::string digits;
+    for (wchar_t ch : t) if (ch >= L'0' && ch <= L'9') digits += char(ch);
+    digits.erase(digits.find_last_not_of('0') + 1);
+
+    std::string s = r.negative() ? "-" : "";
+    if (int(digits.size()) + k <= PRECISION + 3) return s + "0." + std::string(size_t(k - 1), '0') + digits;
+    return s + digits.substr(0, 1) + "." + digits.substr(1) + "e-" + std::to_string(k);
+}
+
 void prepare_rpn_result_2(calc_number_t *n, char *buffer, int size, int base)
 {
     if (base == IDC_RADIO_DEC) {
         Rat r(*n);
-        const std::wstring s = RatToString(r.p, calc.sci_out ? NumberFormat::Scientific : NumberFormat::Float, RADIX, PRECISION);
-        snprintf(buffer, size, "%s", std::string(s.begin(), s.end()).c_str());
+        auto text = [&](NumberFormat f) { const std::wstring w = RatToString(r.p, f, RADIX, PRECISION); return std::string(w.begin(), w.end()); };
+        std::string s = text(calc.sci_out ? NumberFormat::Scientific : NumberFormat::Float);
+        if (!calc.sci_out && !r.zero()) s = small_number(r, s);
+        snprintf(buffer, size, "%s", s.c_str());
         return;
     }
     const unsigned long long u = (unsigned long long)num_to_i64(n);

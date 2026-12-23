@@ -16,3 +16,8 @@ static inline void num_change_base(calc_number_t *n, DWORD from, DWORD to)
     n->i = logic_dbl2int(&t);
     apply_int_mask(n);
 }
+
+static inline void num_from_int(calc_number_t *n, int v)
+{
+    if (calc.base == IDC_RADIO_DEC) n->f = v; else n->i = v;
+}

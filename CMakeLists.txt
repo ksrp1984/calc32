@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(calc32 VERSION 1.0 LANGUAGES C CXX)
+project(calc32 VERSION 1.0.1 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -111,6 +111,7 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
     endfunction()
     calc_test(test_core calccore)
     calc_test(test_golden calcref)
+    calc_test(test_xp calccore)
     calc_test(test_engines)
     calc_test(test_ui calcui)
     add_test(NAME test_install COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_install.sh

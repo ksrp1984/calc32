@@ -38,7 +38,10 @@ To uninstall: `sudo cmake --build build --target uninstall` (keep the `build` di
 ## Differences from the Windows XP calculator
 
 * `2 + 2 * 2 =` in standard mode gives 6 (operator precedence). XP calculated from left to right: 8.
-* `200 + 10 %` shows 220 right away. XP shows 20 first, and 220 after `=`.
+* `200 * 10 % =` gives 20. In XP `%` also shows 20, but `=` then multiplies once more: 4000.
+* Negative numbers stay negative when switched from Hex to Dec, and cube roots of negative numbers work.
+
+Everything else is checked against the real XP `calc.exe` on about 3000 examples: see [the comparison](docs/xp-comparison.md).
 
 ## Development
 

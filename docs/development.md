@@ -4,7 +4,7 @@
 
 | Directory | Contents |
 |---|---|
-| `core/` | Button logic: `winmain.c` from ReactOS without the window |
+| `core/` | Button logic: `winmain.c` from ReactOS without the window; the order of operations follows Windows XP |
 | `engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
 | `compat/` | Win32 types; locale-independent printf/scanf |
@@ -33,6 +33,7 @@ The title bar is drawn by the window manager and is not affected.
 * `test_golden` - 2,500 recorded sessions of the original ReactOS Calc (`golden.txt`), compared after every key press.
   Checks the button logic together with the original engine. Sessions where the original crashed or printed NaN
   are left out; numbers may differ by 2e-14 because of different libm versions
+* `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
 * `test_install` - installing and uninstalling with umask 022, 027 and 077
 * `test_ui` - mouse, keyboard, menus, clipboard, statistics, themes, languages, layout (no display needed)
 
