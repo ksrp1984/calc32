@@ -693,7 +693,19 @@ void core_set_locale(const char *decimal, const char *thousand)
     update_lcd_display();
 }
 
-void core_set_error_text(const char *text) { snprintf(error_text, sizeof(error_text), "%s", text); }
+void core_set_error_text(const char *text)
+{
+    const int shown = calc.is_nan && !strcmp(calc.buffer, error_text);
+
+    snprintf(error_text, sizeof(error_text), "%s", text);
+    if (shown) {
+        /* the language was switched while the display shows an error */
+        const int at_start = calc.ptr == calc.buffer;
+        snprintf(calc.buffer, sizeof(calc.buffer), "%s", text);
+        calc.ptr = at_start ? calc.buffer : calc.buffer + strlen(calc.buffer);
+        update_lcd_display();
+    }
+}
 
 void core_set_layout(int layout)
 {

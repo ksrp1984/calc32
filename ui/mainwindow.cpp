@@ -37,6 +37,28 @@ void applyLocale(const QLocale &locale)
                     QString(locale.groupSeparator()).toUtf8().constData());
 }
 
+static const struct { Language language; const char *key; } languageKeys[] = {
+    { Language::System, "system" }, { Language::Russian, "ru" }, { Language::English, "en" },
+};
+
+Language languageFromKey(const QString &key)
+{
+    for (const auto &l : languageKeys)
+        if (key == QLatin1String(l.key)) return l.language;
+    return Language::System;
+}
+
+QString languageKey(Language language)
+{
+    return QString::fromLatin1(languageKeys[int(language)].key);
+}
+
+bool isRussian(Language language)
+{
+    if (language == Language::System) return QLocale::system().language() == QLocale::Russian;
+    return language == Language::Russian;
+}
+
 MainWindow::MainWindow(bool russian, QWidget *parent)
     : QMainWindow(parent), m_lang(russian ? &lang_ru : &lang_en)
 {
@@ -115,6 +137,33 @@ void MainWindow::setLayoutMode(int layout)
 {
     delete m_stat;
     core_set_layout(layout);
+    buildPage();
+}
+
+void MainWindow::setLanguage(Language language)
+{
+    static const int combos[] = { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO };
+    const bool statistics = m_stat;
+    int chosen[3] = {};
+
+    for (int i = 0; i < 3; i++)
+        if (auto *c = qobject_cast<QComboBox *>(control(combos[i]))) chosen[i] = c->currentData().toInt();
+    delete m_stat;                                          // the collected numbers stay in core/
+
+    m_lang = isRussian(language) ? &lang_ru : &lang_en;
+    core_set_error_text(text(IDS_MATH_ERROR).toUtf8().constData());
+    buildPage();
+
+    for (int i = 0; i < 3; i++)                             // category first: it fills the other two
+        if (auto *c = qobject_cast<QComboBox *>(control(combos[i]))) c->setCurrentIndex(c->findData(chosen[i]));
+    if (statistics) { openStat(); refresh(); }
+    setFocus();
+}
+
+// Creates the controls of the current mode; does not touch the calculation
+void MainWindow::buildPage()
+{
+    const int layout = core_layout();
     const Dialog &d = m_lang->layout[layout];
 
     m_controls.clear();
@@ -184,22 +233,53 @@ void MainWindow::buildMenu()
             connect(a, &QAction::triggered, this, [this, id] { command(id); }, Qt::QueuedConnection);
             m_actions.insert(id, a);
             if (id == IDM_VIEW_GROUP) {
-                const bool ru = m_lang == &lang_ru;
-                QMenu *themes = menu->addMenu(ru ? QString::fromUtf8("&Тема") : QStringLiteral("&Theme"));
-                auto *group = new QActionGroup(themes);
-                for (Theme t : { Theme::Light, Theme::Dark, Theme::Classic }) {
-                    QAction *ta = themes->addAction(themeTitle(t, ru));
-                    ta->setCheckable(true);
-                    ta->setChecked(t == currentTheme());
-                    group->addAction(ta);
-                    connect(ta, &QAction::triggered, this, [this, t] {
-                        applyTheme(t);
-                        QSettings().setValue(QStringLiteral("theme"), themeKey(t));
-                        refresh();
-                    }, Qt::QueuedConnection);
-                }
+                addThemeMenu(menu);
+                addLanguageMenu(menu);
             }
         }
+    }
+}
+
+void MainWindow::addThemeMenu(QMenu *menu)
+{
+    const bool ru = m_lang == &lang_ru;
+    QMenu *themes = menu->addMenu(ru ? QString::fromUtf8("&Тема") : QStringLiteral("&Theme"));
+    auto *group = new QActionGroup(themes);
+    for (Theme t : { Theme::Light, Theme::Dark, Theme::Classic }) {
+        QAction *a = themes->addAction(themeTitle(t, ru));
+        a->setCheckable(true);
+        a->setChecked(t == currentTheme());
+        group->addAction(a);
+        connect(a, &QAction::triggered, this, [this, t] {
+            applyTheme(t);
+            QSettings().setValue(QStringLiteral("theme"), themeKey(t));
+            refresh();
+        }, Qt::QueuedConnection);
+    }
+}
+
+void MainWindow::addLanguageMenu(QMenu *menu)
+{
+    const bool ru = m_lang == &lang_ru;
+    const Language current = languageFromKey(QSettings().value(QStringLiteral("language")).toString());
+    QMenu *languages = menu->addMenu(ru ? QString::fromUtf8("&Язык") : QStringLiteral("&Language"));
+    auto *group = new QActionGroup(languages);
+    // each language is named in itself, so that it can be found from any other
+    const struct { Language language; QString title; } items[] = {
+        { Language::System,  ru ? QString::fromUtf8("Как в системе") : QStringLiteral("Same as system") },
+        { Language::Russian, QString::fromUtf8("Русский") },
+        { Language::English, QStringLiteral("English") },
+    };
+    for (const auto &item : items) {
+        QAction *a = languages->addAction(item.title);
+        a->setCheckable(true);
+        a->setChecked(item.language == current);
+        group->addAction(a);
+        const Language l = item.language;
+        connect(a, &QAction::triggered, this, [this, l] {
+            QSettings().setValue(QStringLiteral("language"), languageKey(l));
+            setLanguage(l);
+        }, Qt::QueuedConnection);
     }
 }
 

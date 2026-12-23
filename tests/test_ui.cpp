@@ -274,6 +274,60 @@ private slots:
         QVERIFY(themeFromKey(QStringLiteral("no such theme")) == Theme::Light);
     }
 
+    // the menu switches the language on the fly and keeps everything the user has entered
+    void languageSwitching()
+    {
+        auto choose = [this](const char *title) {
+            for (QAction *a : w->menuBar()->findChildren<QAction *>())
+                if (a->text() == QString::fromUtf8(title)) { a->trigger(); QCoreApplication::processEvents(); return true; }
+            return false;
+        };
+        auto menuTitle = [this] { return w->menuBar()->actions().at(1)->text().remove(QLatin1Char('&')); };
+        applyTheme(Theme::Light);
+
+        open(LAYOUT_SCIENTIFIC);
+        click(QStringLiteral("2 + 40"));
+        QVERIFY(choose("English"));
+        QCOMPARE(menuTitle(), QStringLiteral("View"));
+        QCOMPARE(QSettings().value(QStringLiteral("language")).toString(), QStringLiteral("en"));
+        QCOMPARE(lcd(), QStringLiteral("40,"));                 // the number format is a system setting
+        click(QStringLiteral("="));
+        QCOMPARE(lcd(), QStringLiteral("42,"));                 // the pending operation is not lost
+
+        click(QStringLiteral("0 1/x"));
+        QCOMPARE(lcd(), QStringLiteral("Error"));
+        QVERIFY(choose("Русский"));
+        QCOMPARE(menuTitle(), QString::fromUtf8("Вид"));
+        QCOMPARE(lcd(), QString::fromUtf8("Ошибка"));
+        QVERIFY(choose("English"));
+
+        // statistics
+        click(QStringLiteral("c"));
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        click(QStringLiteral("1 dat 3 dat"));
+        QVERIFY(choose("Русский"));
+        QVERIFY(w->statDialog());
+        QCOMPARE(w->statDialog()->findChild<QListWidget *>()->count(), 2);
+        click(QStringLiteral("ave"));
+        QCOMPARE(lcd(), QStringLiteral("2,"));
+
+        // unit conversion
+        open(LAYOUT_CONVERSION);
+        auto combo = [this](int id) { return qobject_cast<QComboBox *>(w->control(id)); };
+        combo(IDC_COMBO_CATEGORY)->setCurrentIndex(combo(IDC_COMBO_CATEGORY)->findText(QString::fromUtf8("Длина")));
+        combo(IDC_COMBO_FROM)->setCurrentIndex(combo(IDC_COMBO_FROM)->findText(QString::fromUtf8("миля")));
+        combo(IDC_COMBO_TO)->setCurrentIndex(combo(IDC_COMBO_TO)->findText(QString::fromUtf8("километр")));
+        click(QStringLiteral("2"));
+        QVERIFY(choose("English"));
+        QCOMPARE(combo(IDC_COMBO_CATEGORY)->currentText(), QStringLiteral("Lengths"));
+        QTest::mouseClick(w->control(IDC_BUTTON_CONVERT), Qt::LeftButton);
+        QCOMPARE(lcd(), QStringLiteral("3,218688"));
+
+        QVERIFY(choose("Same as system"));
+        QCOMPARE(QSettings().value(QStringLiteral("language")).toString(), QStringLiteral("system"));
+        QVERIFY(languageFromKey(QStringLiteral("xx")) == Language::System);
+    }
+
     // by actual pixels: labels of the dark theme are readable (WCAG AA, 4.5:1)
     void darkIsReadable()
     {

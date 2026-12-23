@@ -13,7 +13,7 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 * 32-digit precision: `0.1 + 0.2 - 0.3` is exactly 0, `1 / 3 * 3` is exactly 1. Numbers up to almost 10^10000
 * Light, dark and classic themes (`View -> Theme`)
 * Keyboard input; select and copy the whole number or any part of it
-* English and Russian interface, chosen by the system language
+* English and Russian interface, following the system or chosen in `View -> Language`
 
 ## Installation
 

@@ -34,7 +34,7 @@ The title bar is drawn by the window manager and is not affected.
   Checks the button logic together with the original engine. Sessions where the original crashed or printed NaN
   are left out; numbers may differ by 2e-14 because of different libm versions
 * `test_install` - installing and uninstalling with umask 022, 027 and 077
-* `test_ui` - mouse, keyboard, menus, clipboard, statistics, themes, layout (no display needed)
+* `test_ui` - mouse, keyboard, menus, clipboard, statistics, themes, languages, layout (no display needed)
 
 Memory checks: `cmake -S . -B build-asan -DSANITIZE=ON`.
 Window screenshots: `mkdir -p shots; SCREENSHOTS=$PWD/shots QT_QPA_PLATFORM=offscreen ./test_ui`.

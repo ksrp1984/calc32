@@ -7,6 +7,12 @@
 class QAbstractButton; class QComboBox; class QDialog; class QLabel; class QListWidget;
 struct Item; struct Lang;
 
+// Interface language: as in the system or chosen in the menu. Number format always follows the system.
+enum class Language { System, Russian, English };
+Language languageFromKey(const QString &key);   // unknown name -> System
+QString  languageKey(Language language);        // name used in the settings file
+bool     isRussian(Language language);
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -15,6 +21,7 @@ public:
     ~MainWindow() override;
 
     void setLayoutMode(int layout);
+    void setLanguage(Language language);        // keeps the number, mode and open windows
     void command(int id);                       // IDC_* or IDM_*
     QWidget *control(int idc) const { return m_controls.value(idc); }
     QDialog *statDialog() const;
@@ -26,7 +33,10 @@ protected:
 
 private:
     QWidget *createControl(const Item &it, QWidget *parent);
+    void buildPage();
     void buildMenu();
+    void addThemeMenu(QMenu *menu);
+    void addLanguageMenu(QMenu *menu);
     void refresh();
     void setDisplay(const QString &text);
     void copy();

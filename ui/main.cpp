@@ -30,7 +30,7 @@ int main(int argc, char **argv)
     core_set_layout(qBound(0, s.value(QStringLiteral("layout"), int(LAYOUT_STANDARD)).toInt(), 2));
     core_set_grouping(s.value(QStringLiteral("UseSep"), false).toBool());
 
-    MainWindow w(QLocale().language() == QLocale::Russian);
+    MainWindow w(isRussian(languageFromKey(s.value(QStringLiteral("language")).toString())));
     if (s.contains(QStringLiteral("pos"))) w.move(s.value(QStringLiteral("pos")).toPoint());
     w.show();
     return app.exec();
