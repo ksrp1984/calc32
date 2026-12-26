@@ -317,6 +317,12 @@ static void convert_text2number(calc_number_t *a)
 
 /* ---------- memory and modes ---------- */
 
+/* Hex, Oct, Bin: the number may not fit the chosen size: Not, x^2, or a number stored in a larger one */
+static void cut_to_size(void)
+{
+    if (calc_fixes && calc.base != IDC_RADIO_DEC && !calc.is_nan) apply_int_mask(&calc.code);
+}
+
 /* Converts the memory to the current number base (the original does not do this) */
 static void memory_to_current_base(void)
 {
@@ -436,6 +442,7 @@ void core_stat_load(int n)
     rpn_copy(&calc.code, &p->num);
     num_change_base(&calc.code, p->base, calc.base);
     calc.is_nan = false;
+    cut_to_size();
     op_pressed = 0;
     display_rpn_result(&calc.code);
 }
@@ -599,6 +606,7 @@ static void run_function(int idc)
 
     convert_text2number(&calc.code);
     cb(&calc.code);
+    cut_to_size();
     set_rpn_result(&calc.code);
     if (f->range & NO_CHAIN)     calc.ptr = calc.buffer;
     else                         function_result = 1;
@@ -696,6 +704,7 @@ static void core_command(int idc)
 
     case IDC_BUTTON_CE: {
         calc_number_t tmp;
+        if (calc_fixes && calc.is_nan) { run_function(IDC_BUTTON_CANC); break; }    /* the same as C after an error */
         rpn_zero(&tmp);
         display_rpn_result(&tmp);
         break;
@@ -750,10 +759,12 @@ static void core_command(int idc)
         calc.is_memory = false;
         break;
     case IDC_BUTTON_MR:
+        if (calc_fixes && calc.is_nan) break;           /* only C or CE clears an error */
         if (calc.is_memory || calc_fixes) {             /* an empty memory is 0, as in XP */
             calc.is_nan = false;
             memory_to_current_base();
             rpn_copy(&calc.code, &calc.memory.number);
+            cut_to_size();
             display_rpn_result(&calc.code);
         }
         break;

@@ -9,7 +9,7 @@
 
 static std::string run(int layout, const std::string &keys)
 {
-    core_reset();
+    prepare();                          // the tests run in random order
     core_set_layout(layout);
     core_stat_open(1);
     for (const std::string &k : splitKeys(keys)) core_press(keyId(k));
@@ -120,6 +120,65 @@ TEST_CASE("known answers")
     prepare();
     for (const auto &k : known)
         DYNAMIC_SECTION(k.keys) { CHECK(run(k.layout, k.keys) == k.expected); }
+}
+
+// Hex, Oct and Bin have no sign, and a result never has more digits than the chosen size allows
+static const struct { const char *keys, *expected; } integers[] = {
+    { "hex dword 9 not", "FFFFFFF6" },    { "hex word 9 not", "FFF6" },         { "hex byte 9 not", "F6" },
+    { "hex 9 not", "FFFFFFFFFFFFFFF6" },  { "oct byte 5 not", "372" },          { "bin byte 101 not", "11111010" },
+    { "hex byte 4 0 x^2", "0" },          { "hex byte 1 1 x^2", "21" },         { "hex byte 7 x^3", "57" },
+    { "hex byte 1 1 x^3", "31" },         { "hex byte 6 n!", "D0" },            { "hex byte 9 neg", "F7" },
+    { "hex byte 5 not dec", "250." },     { "hex dword 0 not dec", "4294967295." },
+    { "hex byte 5 not + 1 =", "FB" },     { "hex byte 5 not / 2 =", "7D" },
+    { "hex 1 2 3 4 ms byte mr", "34" },   { "hex 1 2 3 4 ms byte mr qword mr", "1234" },
+    { "hex F F F F F F F F F F F F F F F E / 2 =", "7FFFFFFFFFFFFFFF" },
+    { "hex F F F F F F F F F F F F F F F E mod 7 =", "0" },
+    { "hex 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 mod 7 =", "1" },
+    { "hex 7 / F F F F F F F F F F F F F F F E =", "0" },
+    { "hex 7 mod F F F F F F F F F F F F F F F E =", "7" },
+    { "hex 9 neg / 9 neg =", "1" },
+    { "hex F F F F F F F F F F F F F F F E inv lsh 1 =", "7FFFFFFFFFFFFFFF" },
+    { "hex 0 not inv x^2", "FFFFFFFF" },  { "hex 0 not inv x^y 2 =", "FFFFFFFF" },
+    { "hex F F F F F F F F F F F F F F F F inv x^y 2 =", "FFFFFFFF" },
+    { "hex 0 not dat 0 not dat ave", "FFFFFFFFFFFFFFFF" },
+    { "hex 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 dat 0 not dat ave", "87FFFFFFFFFFFFFF" },
+    { "hex 2 neg and 3 =", "2" },         { "hex 2 neg x^y 3 =", "FFFFFFFFFFFFFFF8" },
+    { "hex 0 not dec", "18446744073709551615." },   { "1 neg hex dec", "18446744073709551615." },
+    { "0 not", "-1." },                   { "5 neg and 3 =", "3." },            // Dec has a sign
+    { "7 neg / 2 =", "-3.5" },            { "7 neg mod 4 =", "-3." },
+};
+
+TEST_CASE("integers")
+{
+    for (const auto &k : integers) DYNAMIC_SECTION(k.keys) CHECK(run(I, k.keys) == k.expected);
+}
+
+// Only C and CE, which then do the same, bring the calculator back; a change of the number base does too
+static const struct { const char *keys, *expected; } errors[] = {
+    { "1 / 0 = ce", "0." },               { "1 / 0 = ce 5", "5." },             { "1 / 0 = c 5", "5." },
+    { "1 / 0 = ce ce 2 + 3 =", "5." },    { "7 + 1 / 0 = ce 5 =", "5." },       { "( 7 + 1 / 0 ) ce 5 =", "5." },
+    { "7 + 1 / 0 + ce 5 =", "5." },       { "0 ln ce 5 + 1 =", "6." },          { "5 + 0 ln ce 3 =", "3." },
+    { "2 ms 1 / 0 = mr", "Error" },       { "1 / 0 = mr", "Error" },            { "2 ms 1 / 0 = mr mr + 1 =", "Error" },
+    { "2 ms 1 / 0 = ce mr", "2." },       { "2 ms 1 / 0 = c mr", "2." },        { "2 ms 1 / 0 = ms m+ c mr", "2." },
+    { "hex 5 / 0 = ce", "0" },            { "hex 5 / 0 = ce A", "A" },          { "hex 5 ms 5 / 0 = mr", "Error" },
+    { "1 / 0 = 5", "Error" },             { "1 / 0 = + 5 =", "Error" },         { "1 / 0 = neg", "Error" },
+    { "1 / 0 = back", "Error" },          { "1 / 0 = pi", "Error" },            { "1 / 0 = x^2", "Error" },
+    { "1 / 0 = 5 dec 7", "7." },          { "1 / 0 = hex 7", "7" },
+};
+
+TEST_CASE("after an error")
+{
+    for (const auto &k : errors) DYNAMIC_SECTION(k.keys) CHECK(run(I, k.keys) == k.expected);
+    run(I, "1 / 0 =");
+    core_paste("2+3=");                         // pasting begins with CE
+    CHECK(std::string(core_display()) == "5.");
+}
+
+TEST_CASE("statistics in a smaller size")
+{
+    run(I, "hex 1 2 3 4 dat byte");
+    core_stat_load(0);
+    CHECK(std::string(core_display()) == "34");
 }
 
 TEST_CASE("functions match libm on a grid of values")

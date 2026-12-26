@@ -137,31 +137,26 @@ struct Integer {
     }
 };
 
-// Two things are left out here because the calculator does them differently, see Unsure below:
-// in Qword it divides and shifts right numbers from 2^63 on as negative ones, and Not and x^2 do not cut the result
-// to Dword, Word or Byte.
+// Hex, Oct and Bin: no sign, everything is cut to the size
 struct IntegerMode {
     using Value = Integer;
     std::vector<std::vector<std::string>> operators {
         { "or", "xor" }, { "and" }, { "+", "-" }, { "*", "/", "mod", "lsh", "inv lsh" } };
-    std::vector<std::string> functions { "neg" };
+    std::vector<std::string> functions { "not", "neg", "x^2", "x^3" };
     std::string setup;
     bool percent = false, parentheses = true;
     int base;
     uint64_t mask;
 
     IntegerMode(const std::string &baseKey, int base, const std::string &sizeKey, int bits)
-        : setup(baseKey + " " + sizeKey), base(base), mask(bits == 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1)
-    {
-        if (bits == 64) functions = { "not", "neg", "x^2" };
-    }
+        : setup(baseKey + " " + sizeKey), base(base), mask(bits == 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1) {}
 
     Value zero() const { return make(0); }
     Value make(uint64_t v) const { return { v & mask, false, base }; }
     Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
     {
         const bool shift = op == "lsh" || op == "inv lsh";
-        const Value n = make(random() % (shift ? 8 : 256));
+        const Value n = make(shift ? random() % 8 : random() % 4 ? random() % 256 : 0 - uint64_t(random() % 256));
         keys.clear();
         for (char c : n.text()) keys += std::string(keys.empty() ? "" : " ") + c;
         return n;
@@ -174,8 +169,6 @@ struct IntegerMode {
         if (op == "+")   return make(a.v + b.v);
         if (op == "-")   return make(a.v - b.v);
         if (op == "*")   return make(a.v * b.v);
-        if (op == "/" || op == "mod" || op == "inv lsh")
-            if ((a.v | b.v) >> 63) throw Unsure();
         if (op == "/" || op == "mod") {
             if (b.v == 0) return Value::failure();
             return make(op == "/" ? a.v / b.v : a.v % b.v);
@@ -186,9 +179,8 @@ struct IntegerMode {
     Value call(const std::string &f, const Value &a) const
     {
         if (f == "neg") return make(0 - a.v);
-        const uint64_t v = f == "not" ? ~a.v : a.v * a.v;
-        if (v & ~mask) throw Unsure();
-        return make(v);
+        if (f == "not") return make(~a.v);
+        return make(f == "x^2" ? a.v * a.v : a.v * a.v * a.v);
     }
 };
 
@@ -233,7 +225,7 @@ template <class Mode> class Session {
         std::string keys;
         if (!m_failed && chance(15)) { m_mode.number(m_random, keys, op); key(keys); key("ce"); }        // a wrong number, corrected
         const Value v = m_mode.number(m_random, keys, op);
-        if (chance(15) && v.v != 0) { key(keys + " 1"); return key("back", v); }
+        if (chance(15) && v.v != 0 && splitKeys(keys).size() < 16) { key(keys + " 1"); return key("back", v); }
         return key(keys, v);
     }
 
@@ -248,7 +240,7 @@ template <class Mode> class Session {
             m_nesting--;
             if (m_nesting == 0) m_repeat.clear();
             v = key(")", v);
-        } else if (!m_failed && m_hasMemory && chance(6))        // MR clears an error
+        } else if (m_hasMemory && chance(6))
             v = key("mr", m_memory);
         else
             v = number(op);
@@ -358,8 +350,9 @@ public:
             ++*calculations;
             m_hasResult = !m_failed;
             if (m_failed || chance(8)) {
+                const bool entry = m_failed && chance(2);           // CE is enough after an error
                 m_failed = false;
-                key("c", m_mode.zero());
+                key(entry ? "ce" : "c", m_mode.zero());
                 if (!press()) return false;
                 m_repeat.clear();
                 m_hasResult = false;

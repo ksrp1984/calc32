@@ -15,23 +15,22 @@ typedef long long i64;
     { const i64 a = num_to_i64(x), b = num_to_i64(y); (void)a; (void)b; num_from_i64(r, i64(expr)); }
 
 static i64 fail() { calc.is_nan = true; return 0; }
-static i64 int_div(i64 a, i64 b) { return b == 0 ? fail() : b == -1 ? i64(0 - u64(a)) : a / b; }
-static i64 int_mod(i64 a, i64 b) { return b == 0 ? fail() : b == -1 ? 0 : a % b; }
-static i64 int_pow(i64 a, i64 b)
+static i64 int_div(u64 a, u64 b) { return b == 0 ? fail() : i64(a / b); }
+static i64 int_mod(u64 a, u64 b) { return b == 0 ? fail() : i64(a % b); }
+static i64 int_pow(u64 a, u64 b)
 {
-    if (b < 0) return a == 0 ? fail() : a == 1 ? 1 : a == -1 ? (b & 1 ? -1 : 1) : 0;
-    u64 r = 1, m = u64(a);
-    for (; b; b >>= 1, m *= m) if (b & 1) r *= m;
+    u64 r = 1;
+    for (; b; b >>= 1, a *= a) if (b & 1) r *= a;
     return i64(r);
 }
 INT_OP(add_i, u64(a) + u64(b))
 INT_OP(sub_i, u64(a) - u64(b))
 INT_OP(mul_i, u64(a) * u64(b))
-INT_OP(div_i, int_div(a, b))
-INT_OP(mod_i, int_mod(a, b))
-INT_OP(pow_i, int_pow(a, b))
+INT_OP(div_i, int_div(u64(a), u64(b)))
+INT_OP(mod_i, int_mod(u64(a), u64(b)))
+INT_OP(pow_i, int_pow(u64(a), u64(b)))
 INT_OP(shl_i, u64(a) << (b & 63))
-INT_OP(shr_i, a >> (b & 63))
+INT_OP(shr_i, u64(a) >> (b & 63))
 static void root_i(calc_number_t *r, const calc_number_t *a, const calc_number_t *b)
 {
     op_root(r, a, b);                               // Ratpack returns an exact root as an integer

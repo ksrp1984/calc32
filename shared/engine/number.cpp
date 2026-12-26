@@ -186,6 +186,8 @@ void num_from_i64(calc_number_t *n, long long v)
     });
 }
 
+static void num_from_u64(calc_number_t *n, unsigned long long v) { calculate(n, [&] { return fromU64(v); }); }
+
 void num_from_int(calc_number_t *n, int v) { calculate(n, [&] { return Rat(v); }); }
 
 void apply_int_mask(calc_number_t *n)
@@ -196,7 +198,7 @@ void apply_int_mask(calc_number_t *n)
     case IDC_RADIO_WORD:  mask = 0xFFFF; break;
     case IDC_RADIO_BYTE:  mask = 0xFF; break;
     }
-    num_from_i64(n, (long long)((unsigned long long)num_to_i64(n) & mask));
+    num_from_u64(n, (unsigned long long)num_to_i64(n) & mask);
 }
 
 void num_change_base(calc_number_t *n, unsigned int from, unsigned int to)
@@ -244,7 +246,7 @@ void convert_text2number_2(calc_number_t *a)
         });
         return;
     }
-    num_from_i64(a, (long long)u);
+    num_from_u64(a, u);
 }
 
 // Numbers below 0.1. Ratpack counts the zeros after the point as digits and so drops the last ones;

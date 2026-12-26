@@ -4,6 +4,10 @@
   `(2 + 3) =` gave 8 instead of 5. The same with a function after `)`: `(2 + 3) sin =`, and with a second `=` when
   the parenthesis was left open: `(2 + 3 = =`.
   Expressions that go on after the parentheses, such as `(2 + 3) * 4 =`, were right.
+* Hex, Oct, Bin: `Not`, `x^2`, `x^3`, `n!` and `MR` did not cut the result to Dword, Word or Byte: `9 Not` in Dword gave
+  FFFFFFFFFFFFFFF6 instead of FFFFFFF6.
+* Hex, Oct, Bin: numbers from 8000000000000000 on were divided and shifted right as negative ones.
+* After an error `CE` did nothing; now it works as `C`. `MR` no longer hides the error.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 

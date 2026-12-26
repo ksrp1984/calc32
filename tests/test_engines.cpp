@@ -26,6 +26,12 @@ static std::vector<std::string> play(const std::string &program, const std::stri
     return split(text.str(), '\n');
 }
 
+// ReactOS divides and shifts these as negative numbers, Calc32 has no sign in Hex, Oct and Bin
+static bool from2to63(const std::string &s)
+{
+    return (s.size() == 16 && s[0] >= '8') || (s.size() == 22 && s[0] == '1') || s.size() == 64;
+}
+
 TEST_CASE("Ratpack against the ReactOS engine")
 {
     std::uint32_t seed = 1;
@@ -70,11 +76,12 @@ TEST_CASE("Ratpack against the ReactOS engine")
     REQUIRE(ref.size() > N);
 
     int keys = 0;
-    size_t dropped = 0;
+    size_t dropped = 0, negative = 0;
     for (size_t i = 0; i < N; i++) {
         const size_t kind = i % 3;
         const auto a = split(rat[i], '\t'), b = split(ref[i], '\t');
         REQUIRE(a.size() == b.size());
+        bool sign = false;
         double scale = 1;                               // largest number of the session: measures the loss in subtraction
         for (size_t k = 0; k + 1 < a.size(); k++) {
             const auto x = split(a[k], '|'), y = split(b[k], '|');
@@ -86,7 +93,8 @@ TEST_CASE("Ratpack against the ReactOS engine")
                 same = std::fabs(vx - vy) <= 1e-9 * scale;
             }
             same = same && x[1] == y[1];
-            if (same) { keys++; continue; }
+            if (same) { keys++; sign = sign || (kind == 2 && from2to63(y[0])); continue; }
+            if (sign) { negative++; break; }
             // from here the sessions may differ: double ran out of range or precision
             // (0 against 1e-17), or there is no power in Hex
             const bool limit = y[0] == "Error" && (kind == 2 || (okx && (std::fabs(vx) > 1e15 || scale > 1e15)));
@@ -97,6 +105,8 @@ TEST_CASE("Ratpack against the ReactOS engine")
             break;
         }
     }
-    WARN("sessions " << N << ", matching key presses " << keys << ", stopped at the limits of double " << dropped);
+    WARN("sessions " << N << ", matching key presses " << keys << ", stopped at the limits of double " << dropped
+         << ", at the sign in Hex " << negative);
+    CHECK(negative < N / 20);
     CHECK(dropped < N / 20);
 }
