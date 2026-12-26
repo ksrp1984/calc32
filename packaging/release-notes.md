@@ -1,11 +1,9 @@
-**Fixes wrong results in version 1.0. Please update.**
+* **Scale:** `Options -> Scale` makes the window larger: 125, 150 or 200%, on top of the scale of the system
+* The theme and the language are now in the `Options` menu too
+* Fixed: the number on the display became small after the theme was changed
+* Building from source: Qt 6 is preferred when Qt 5 is installed as well
 
-* An operator pressed after `)`, `MR` or a lone `0` could discard the pending operation:
-  `(1 + 2) + (3 + 4) + (5 * 6)` gave 30 instead of 40, `10 + 0 / 7` gave 0 instead of 10.
-  The bug came from the ReactOS calculator.
-* The behaviour is now checked against the real Windows XP calculator on about 3000 examples and brought closer to it:
-  percent with + and -, all 32 digits of small numbers, `+/-` in Hex, unsigned numbers when
-  switching from Hex to Dec, priority of Or / Xor / Lsh, `MR` with empty memory
+The calculations have not changed since 1.0.1.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 
