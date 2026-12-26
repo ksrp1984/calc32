@@ -208,6 +208,23 @@ static void update_parent_display(void)
     else   paren_text[0] = '\0';
 }
 
+static int digit_value(char c) { return c >= 'A' ? c - 'A' + 10 : c - '0'; }
+
+/* Hex, Oct, Bin: whether the number typed so far stays within the chosen size with this digit added */
+static bool digit_fits(char digit)
+{
+    unsigned long long max = ~0ULL, base = 16, v = 0;
+    const char *p;
+
+    if (calc.size == IDC_RADIO_DWORD) max = 0xFFFFFFFFULL;
+    if (calc.size == IDC_RADIO_WORD)  max = 0xFFFF;
+    if (calc.size == IDC_RADIO_BYTE)  max = 0xFF;
+    if (calc.base == IDC_RADIO_OCT)   base = 8;
+    if (calc.base == IDC_RADIO_BIN)   base = 2;
+    for (p = calc.buffer; p < calc.ptr; p++) v = v * base + digit_value(*p);
+    return (unsigned)digit_value(digit) < base && v <= max / base;
+}
+
 static void build_operand(int idc)
 {
     unsigned int i = 0;
@@ -229,6 +246,8 @@ static void build_operand(int idc)
         while (idc != key2code[i].idc) i++;
 
     n = calc.ptr - calc.buffer;
+    if (calc_fixes && calc.base != IDC_RADIO_DEC && idc != IDC_STATIC && idc != IDC_BUTTON_DOT
+        && !digit_fits(key2code[i].key)) return;
     if (idc == IDC_BUTTON_0 && n == 0) {
         strcpy(calc.buffer, "0");
         update_lcd_display();

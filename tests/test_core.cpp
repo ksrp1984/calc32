@@ -144,6 +144,24 @@ static const struct { const char *keys, *expected; } integers[] = {
     { "hex 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 dat 0 not dat ave", "87FFFFFFFFFFFFFF" },
     { "hex 2 neg and 3 =", "2" },         { "hex 2 neg x^y 3 =", "FFFFFFFFFFFFFFF8" },
     { "hex 0 not dec", "18446744073709551615." },   { "1 neg hex dec", "18446744073709551615." },
+    // a digit that does not fit the size is not accepted
+    { "hex byte 1 F F", "1F" },           { "hex byte F F 0", "FF" },         { "hex byte F F 0 + 1 =", "0" },
+    { "hex byte A 1 0", "A1" },           { "hex byte F A 0", "FA" },
+    { "hex byte 1 0 0 back", "1" },       { "hex byte 0 0 F F", "FF" },       { "hex byte 1 F F + 1 F F =", "3E" },
+    { "hex word F F F F 1", "FFFF" },     { "hex word 1 2 3 4 5", "1234" },   { "hex dword F F F F F F F F 1", "FFFFFFFF" },
+    { "hex F F F F F F F F F F F F F F F F 1", "FFFFFFFFFFFFFFFF" },
+    { "oct byte 3 7 7", "377" },          { "oct byte 4 0 0", "40" },         { "oct word 1 7 7 7 7 7", "177777" },
+    { "oct word 2 0 0 0 0 0", "20000" },  { "oct dword 4 0 0 0 0 0 0 0 0 0 0", "4000000000" },
+    { "oct 1 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7", "1777777777777777777777" },
+    { "oct 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7", "777777777777777777777" },
+    { "bin byte 1 1 1 1 1 1 1 1 1", "11111111" },     { "bin byte 1 0 0 0 0 0 0 0 0", "10000000" },
+    { "hex F F F byte 5", "5" },          { "hex byte F F word 1 2 3 4", "1234" },
+    // all bits are shifted out
+    { "hex 1 lsh 3 F =", "8000000000000000" },        { "hex 1 lsh 4 0 =", "0" },
+    { "hex 1 lsh 4 1 =", "0" },           { "hex 0 not lsh 4 0 =", "0" },     { "hex 5 lsh 0 not =", "0" },
+    { "hex 0 not inv lsh 3 F =", "1" },   { "hex 0 not inv lsh 4 0 =", "0" }, { "hex 5 inv lsh 0 not =", "0" },
+    { "hex byte 1 lsh 7 =", "80" },       { "hex byte 1 lsh 8 =", "0" },      { "hex byte F F inv lsh 8 =", "0" },
+    { "hex byte 1 lsh 4 0 =", "0" },      { "hex 5 lsh 0 =", "5" },           { "1 lsh 64 =", "18446744073709551616." },
     { "0 not", "-1." },                   { "5 neg and 3 =", "3." },            // Dec has a sign
     { "7 neg / 2 =", "-3.5" },            { "7 neg mod 4 =", "-3." },
 };
@@ -172,6 +190,20 @@ TEST_CASE("after an error")
     run(I, "1 / 0 =");
     core_paste("2+3=");                         // pasting begins with CE
     CHECK(std::string(core_display()) == "5.");
+}
+
+// Pasted characters go the same way as the keys
+TEST_CASE("pasting digits that do not fit")
+{
+    run(I, "hex byte");
+    core_paste("1FF");
+    CHECK(std::string(core_display()) == "1F");
+    run(I, "bin");
+    core_paste("1021");
+    CHECK(std::string(core_display()) == "101");
+    run(I, "oct");
+    core_paste("189");
+    CHECK(std::string(core_display()) == "1");
 }
 
 TEST_CASE("statistics in a smaller size")

@@ -29,8 +29,8 @@ INT_OP(mul_i, u64(a) * u64(b))
 INT_OP(div_i, int_div(u64(a), u64(b)))
 INT_OP(mod_i, int_mod(u64(a), u64(b)))
 INT_OP(pow_i, int_pow(u64(a), u64(b)))
-INT_OP(shl_i, u64(a) << (b & 63))
-INT_OP(shr_i, u64(a) >> (b & 63))
+INT_OP(shl_i, u64(b) > 63 ? 0 : u64(a) << b)
+INT_OP(shr_i, u64(b) > 63 ? 0 : u64(a) >> b)
 static void root_i(calc_number_t *r, const calc_number_t *a, const calc_number_t *b)
 {
     op_root(r, a, b);                               // Ratpack returns an exact root as an integer

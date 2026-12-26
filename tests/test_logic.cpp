@@ -63,6 +63,7 @@ struct DecimalMode {
         functions = { "x^2", "x^3", "neg", "ln", "log", "sin", "cos", "int", "inv x^2", "inv x^3" };
     }
     Value zero() const { return {}; }
+    bool fits(const Value &, int) const { return true; }
     Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
     {
         const int n = op == "x^y" ? 2 + int(random() % 2) : int(random() % 100);
@@ -152,11 +153,13 @@ struct IntegerMode {
         : setup(baseKey + " " + sizeKey), base(base), mask(bits == 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1) {}
 
     Value zero() const { return make(0); }
+    // Is there room for one more digit?
+    bool fits(const Value &v, int digit) const { return v.v <= (mask - uint64_t(digit)) / uint64_t(base); }
     Value make(uint64_t v) const { return { v & mask, false, base }; }
     Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
     {
         const bool shift = op == "lsh" || op == "inv lsh";
-        const Value n = make(shift ? random() % 8 : random() % 4 ? random() % 256 : 0 - uint64_t(random() % 256));
+        const Value n = make(shift ? random() % 80 : random() % 4 ? random() % 256 : 0 - uint64_t(random() % 256));
         keys.clear();
         for (char c : n.text()) keys += std::string(keys.empty() ? "" : " ") + c;
         return n;
@@ -173,7 +176,7 @@ struct IntegerMode {
             if (b.v == 0) return Value::failure();
             return make(op == "/" ? a.v / b.v : a.v % b.v);
         }
-        if (b.v > 7) throw Unsure();
+        if (b.v > 63) return make(0);
         return make(op == "lsh" ? a.v << b.v : a.v >> b.v);
     }
     Value call(const std::string &f, const Value &a) const
@@ -225,7 +228,8 @@ template <class Mode> class Session {
         std::string keys;
         if (!m_failed && chance(15)) { m_mode.number(m_random, keys, op); key(keys); key("ce"); }        // a wrong number, corrected
         const Value v = m_mode.number(m_random, keys, op);
-        if (chance(15) && v.v != 0 && splitKeys(keys).size() < 16) { key(keys + " 1"); return key("back", v); }
+        if (chance(15) && v.v != 0 && m_mode.fits(v, 1)) { key(keys + " 1"); return key("back", v); }
+        if (!m_mode.fits(v, 0)) keys += " 0";       // not accepted
         return key(keys, v);
     }
 

@@ -76,17 +76,23 @@ TEST_CASE("Ratpack against the ReactOS engine")
     REQUIRE(ref.size() > N);
 
     int keys = 0;
-    size_t dropped = 0, negative = 0;
+    size_t dropped = 0, negative = 0, shifts = 0;
     for (size_t i = 0; i < N; i++) {
         const size_t kind = i % 3;
         const auto a = split(rat[i], '\t'), b = split(ref[i], '\t');
         REQUIRE(a.size() == b.size());
-        bool sign = false;
+        const auto pressed = split(split(lines[i], ';')[1], ' ');
+        bool sign = false, shift = false, far = false;  // far: a number from 64 on after Lsh
+        int base = 10;
         double scale = 1;                               // largest number of the session: measures the loss in subtraction
         for (size_t k = 0; k + 1 < a.size(); k++) {
             const auto x = split(a[k], '|'), y = split(b[k], '|');
             double vx = 0, vy = 0;
             const bool okx = toDouble(x[0], &vx), oky = toDouble(y[0], &vy);
+            const int id = std::atoi(pressed[k].c_str());
+            base = id == IDC_RADIO_HEX ? 16 : id == IDC_RADIO_OCT ? 8 : id == IDC_RADIO_BIN ? 2 : base;
+            if (kind == 2 && shift && std::strtoull(y[0].c_str(), nullptr, base) >= 64) far = true;
+            if (id == IDC_BUTTON_LSH) shift = true;
             bool same = x[0] == y[0];
             if (!same && kind != 2 && okx && oky) {
                 scale = std::fmax(scale, std::fmax(std::fabs(vx), std::fabs(vy)));
@@ -95,6 +101,7 @@ TEST_CASE("Ratpack against the ReactOS engine")
             same = same && x[1] == y[1];
             if (same) { keys++; sign = sign || (kind == 2 && from2to63(y[0])); continue; }
             if (sign) { negative++; break; }
+            if (far) { shifts++; break; }               // there "1 Lsh 40" is 1: the processor ignores the higher bits
             // from here the sessions may differ: double ran out of range or precision
             // (0 against 1e-17), or there is no power in Hex
             const bool limit = y[0] == "Error" && (kind == 2 || (okx && (std::fabs(vx) > 1e15 || scale > 1e15)));
@@ -106,7 +113,8 @@ TEST_CASE("Ratpack against the ReactOS engine")
         }
     }
     WARN("sessions " << N << ", matching key presses " << keys << ", stopped at the limits of double " << dropped
-         << ", at the sign in Hex " << negative);
+         << ", at the sign in Hex " << negative << ", at a shift by 64 or more " << shifts);
+    CHECK(shifts < N / 20);
     CHECK(negative < N / 20);
     CHECK(dropped < N / 20);
 }
