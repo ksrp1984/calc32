@@ -1,0 +1,399 @@
+// The button logic against a model that shares no code with it.
+//
+// Random calculations are built as expressions, so their value is known without knowing how the calculator works:
+// it comes from plain double or uint64_t arithmetic. The display is checked after every key, and several
+// calculations follow each other without a reset, so that something left over from one shows up in the next.
+//
+// test_engines and test_golden compare two engines that share the button logic and cannot see a mistake in it.
+// "(2 + 3) =" gave 8 in two releases because of that.
+#include "catch_amalgamated.hpp"
+#include "keys.h"
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <random>
+
+namespace {
+
+struct Unsure {};               // the model cannot tell the answer: rounding decides it
+
+// A number with a bound for its rounding error; the bound is 0 while the value is exact
+struct Decimal {
+    double v = 0, error = 0;
+    bool   failed = false;      // the calculator must show "Error"
+
+    static Decimal make(double v, double error, bool exact = false)
+    {
+        if (!std::isfinite(v) || std::fabs(v) > 1e100 || (v != 0 && std::fabs(v) < 1e-100)) throw Unsure();
+        if (!exact || std::fabs(v) > 9e15) error += std::fabs(v) * 4 * DBL_EPSILON;
+        if (error > 1e-6 * std::max(1.0, std::fabs(v))) throw Unsure();
+        return { v, error, false };
+    }
+    static Decimal failure() { return { 0, 0, true }; }
+    bool nearZero() const
+    {
+        if (v == 0 && error == 0) return true;
+        if (std::fabs(v) <= 1000 * error) throw Unsure();
+        return false;
+    }
+    bool shownAs(const std::string &text) const
+    {
+        double shown;
+        if (failed) return text == "Error";
+        return toDouble(text, &shown) && std::fabs(shown - v) <= 4 * error + 4 * DBL_EPSILON * std::fabs(v);
+    }
+    std::string text() const { std::ostringstream o; o.precision(17); o << v; return failed ? "Error" : o.str(); }
+};
+
+struct DecimalMode {
+    using Value = Decimal;
+    std::vector<std::vector<std::string>> operators;        // from the lowest precedence
+    std::vector<std::string> functions;
+    std::string setup;
+    bool percent, parentheses;
+
+    explicit DecimalMode(bool scientific)
+        : operators { { "+", "-" }, { "*", "/" } },
+          functions { "sqrt", "1/x", "neg" }, percent(!scientific), parentheses(scientific)
+    {
+        if (!scientific) return;
+        operators.push_back({ "x^y" });
+        functions = { "x^2", "x^3", "neg", "ln", "log", "sin", "cos", "int", "inv x^2", "inv x^3" };
+    }
+    Value zero() const { return {}; }
+    Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
+    {
+        const int n = op == "x^y" ? 2 + int(random() % 2) : int(random() % 100);
+        keys = std::to_string(n);
+        if (op == "x^y" || random() % 4) return { double(n), 0 };
+        keys += " . 5";
+        return { n + 0.5, 0 };
+    }
+    Value apply(const std::string &op, const Value &a, const Value &b) const
+    {
+        const bool exact = a.error == 0 && b.error == 0;
+        if (op == "+") return Value::make(a.v + b.v, a.error + b.error, exact);
+        if (op == "-") return Value::make(a.v - b.v, a.error + b.error, exact);
+        if (op == "*") return Value::make(a.v * b.v, std::fabs(a.v) * b.error + std::fabs(b.v) * a.error, exact);
+        if (op == "/") {
+            if (b.nearZero()) return Value::failure();
+            return Value::make(a.v / b.v, (a.error + std::fabs(a.v / b.v) * b.error) / std::fabs(b.v));
+        }
+        if (op == "x^y") {
+            if (a.nearZero() || b.error != 0 || b.v != std::floor(b.v) || b.v < 0 || b.v > 9) throw Unsure();
+            const double v = std::pow(a.v, b.v);
+            return Value::make(v, std::fabs(v / a.v * b.v) * a.error);
+        }
+        throw std::logic_error(op);
+    }
+    Value call(const std::string &f, const Value &a) const
+    {
+        const double degree = std::acos(-1.0) / 180, x = a.v;
+        if (f == "neg") return { -x, a.error };
+        if (f == "x^2") return apply("*", a, a);
+        if (f == "x^3") return apply("*", apply("*", a, a), a);
+        if (f == "1/x") return apply("/", { 1, 0 }, a);
+        if (f == "sqrt" || f == "inv x^2") {
+            if (a.nearZero()) return { 0, 0 };
+            return x < 0 ? Value::failure() : Value::make(std::sqrt(x), a.error / std::sqrt(x));
+        }
+        if (f == "inv x^3") {
+            if (a.nearZero()) return { 0, 0 };
+            return Value::make(std::cbrt(x), a.error / std::fabs(x) * std::fabs(std::cbrt(x)));
+        }
+        if (f == "ln" || f == "log") {
+            if (a.nearZero() || x < 0) return Value::failure();
+            return Value::make(f == "ln" ? std::log(x) : std::log10(x), a.error / x + DBL_EPSILON);
+        }
+        if (f == "sin" || f == "cos") {
+            if (std::fabs(x) > 1e6) throw Unsure();
+            return Value::make(f == "sin" ? std::sin(x * degree) : std::cos(x * degree),
+                               a.error * degree + (std::fabs(x * degree) + 1) * DBL_EPSILON);
+        }
+        if (f == "int") {
+            if (std::fabs(x) > 9e15 || (a.error != 0 && std::fabs(x - std::round(x)) <= 1000 * a.error)) throw Unsure();
+            return { std::trunc(x), 0 };
+        }
+        throw std::logic_error(f);
+    }
+};
+
+struct Integer {
+    uint64_t v = 0;
+    bool     failed = false;
+    int      base = 16;
+
+    static Integer failure() { return { 0, true, 16 }; }
+    bool shownAs(const std::string &shown) const { return shown == text(); }
+    std::string text() const
+    {
+        if (failed) return "Error";
+        std::string s;
+        uint64_t n = v;
+        do s.insert(s.begin(), "0123456789ABCDEF"[n % base]); while (n /= base);
+        return s;
+    }
+};
+
+// Two things are left out here because the calculator does them differently, see Unsure below:
+// in Qword it divides and shifts right numbers from 2^63 on as negative ones, and Not and x^2 do not cut the result
+// to Dword, Word or Byte.
+struct IntegerMode {
+    using Value = Integer;
+    std::vector<std::vector<std::string>> operators {
+        { "or", "xor" }, { "and" }, { "+", "-" }, { "*", "/", "mod", "lsh", "inv lsh" } };
+    std::vector<std::string> functions { "neg" };
+    std::string setup;
+    bool percent = false, parentheses = true;
+    int base;
+    uint64_t mask;
+
+    IntegerMode(const std::string &baseKey, int base, const std::string &sizeKey, int bits)
+        : setup(baseKey + " " + sizeKey), base(base), mask(bits == 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1)
+    {
+        if (bits == 64) functions = { "not", "neg", "x^2" };
+    }
+
+    Value zero() const { return make(0); }
+    Value make(uint64_t v) const { return { v & mask, false, base }; }
+    Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
+    {
+        const bool shift = op == "lsh" || op == "inv lsh";
+        const Value n = make(random() % (shift ? 8 : 256));
+        keys.clear();
+        for (char c : n.text()) keys += std::string(keys.empty() ? "" : " ") + c;
+        return n;
+    }
+    Value apply(const std::string &op, const Value &a, const Value &b) const
+    {
+        if (op == "or")  return make(a.v | b.v);
+        if (op == "xor") return make(a.v ^ b.v);
+        if (op == "and") return make(a.v & b.v);
+        if (op == "+")   return make(a.v + b.v);
+        if (op == "-")   return make(a.v - b.v);
+        if (op == "*")   return make(a.v * b.v);
+        if (op == "/" || op == "mod" || op == "inv lsh")
+            if ((a.v | b.v) >> 63) throw Unsure();
+        if (op == "/" || op == "mod") {
+            if (b.v == 0) return Value::failure();
+            return make(op == "/" ? a.v / b.v : a.v % b.v);
+        }
+        if (b.v > 7) throw Unsure();
+        return make(op == "lsh" ? a.v << b.v : a.v >> b.v);
+    }
+    Value call(const std::string &f, const Value &a) const
+    {
+        if (f == "neg") return make(0 - a.v);
+        const uint64_t v = f == "not" ? ~a.v : a.v * a.v;
+        if (v & ~mask) throw Unsure();
+        return make(v);
+    }
+};
+
+template <class Mode> class Session {
+    using Value = typename Mode::Value;
+    struct Key { std::string keys; bool checked; Value shown; };
+
+    const Mode       &m_mode;
+    std::mt19937     &m_random;
+    std::vector<Key>  m_keys;
+    std::string       m_log;
+    Value             m_result {}, m_memory {};
+    bool              m_hasResult = false, m_hasMemory = false, m_failed = false;
+    int               m_nesting = 0;
+    std::string       m_repeat;             // what the next "=" repeats: the last operation outside parentheses
+    Value             m_repeated {};
+    bool              m_operated = false;   // this calculation has an operation outside parentheses
+
+    bool chance(int n) { return m_random() % unsigned(n) == 0; }
+    const std::string &any(const std::vector<std::string> &list) { return list[m_random() % list.size()]; }
+
+    void key(const std::string &keys) { m_keys.push_back({ keys, false, {} }); }
+    Value key(const std::string &keys, Value v)
+    {
+        if (v.failed) m_failed = true;
+        v.failed = m_failed;                // an error stays until C
+        m_keys.push_back({ keys, true, v });
+        return v;
+    }
+    // The calculator finds the error at the next key, which is when it runs the operation
+    Value apply(const std::string &op, const Value &a, const Value &b)
+    {
+        if (m_failed) return a;
+        const Value v = m_mode.apply(op, a, b);
+        if (m_nesting == 0) { m_repeat = op; m_repeated = b; m_operated = true; }
+        if (v.failed) m_failed = true;
+        return v;
+    }
+
+    Value number(const std::string &op)
+    {
+        std::string keys;
+        if (!m_failed && chance(15)) { m_mode.number(m_random, keys, op); key(keys); key("ce"); }        // a wrong number, corrected
+        const Value v = m_mode.number(m_random, keys, op);
+        if (chance(15) && v.v != 0) { key(keys + " 1"); return key("back", v); }
+        return key(keys, v);
+    }
+
+    Value operand(int depth, const std::string &op)
+    {
+        Value v;
+        if (op == "x^y" || op == "lsh" || op == "inv lsh") return number(op);
+        if (depth > 0 && m_mode.parentheses && chance(3)) {
+            key("(");
+            m_nesting++;
+            v = level(0, depth - 1);
+            m_nesting--;
+            if (m_nesting == 0) m_repeat.clear();
+            v = key(")", v);
+        } else if (!m_failed && m_hasMemory && chance(6))        // MR clears an error
+            v = key("mr", m_memory);
+        else
+            v = number(op);
+        return modified(v);
+    }
+
+    // Functions and memory after a number or ")"
+    Value modified(Value v)
+    {
+        while (chance(5)) {
+            const std::string &f = any(m_mode.functions);
+            v = key(f, m_failed ? v : m_mode.call(f, v));
+        }
+        if (!m_failed && v.v != 0 && chance(12)) {
+            key("ms", v);
+            m_memory = v;
+            m_hasMemory = true;
+        } else if (!m_failed && m_hasMemory && chance(12)) {
+            key("m+", v);
+            m_memory = m_mode.apply("+", m_memory, v);
+            m_hasMemory = m_memory.v != 0;
+        }
+        return v;
+    }
+
+    Value level(size_t n, int depth, bool fromResult = false)
+    {
+        if (n == m_mode.operators.size()) return fromResult ? modified(m_result) : operand(depth, "");
+        Value v = level(n + 1, depth, fromResult);
+        while (chance(n == 0 ? 2 : 4)) {
+            const std::string op = any(m_mode.operators[n]);
+            if (chance(12)) {               // a wrong operator first, replaced by the next one
+                const size_t wrong = n + m_random() % (m_mode.operators.size() - n);
+                key(any(m_mode.operators[wrong]));
+            }
+            key(op, v);
+            if (m_mode.percent && chance(6)) v = percent(op, v);
+            else if (op == "lsh" || op == "inv lsh" || op == "x^y") v = apply(op, v, number(op));
+            else v = apply(op, v, level(n + 1, depth));
+        }
+        return v;
+    }
+
+    Value percent(const std::string &op, const Value &v)
+    {
+        const Value hundred { 100, 0 }, x = number(op);
+        if (m_failed) { key("%", v); return v; }
+        if (op == "+" || op == "-") return apply(op, v, key("%", m_mode.apply("/", m_mode.apply("*", v, x), hundred)));
+        const Value share = m_mode.apply("/", x, hundred);
+        const Value result = key("%", share.v == 0 && op == "/" ? Value::failure() : m_mode.apply(op, v, share));
+        m_repeat.clear();                   // 200 * 10 % = stays 20
+        m_operated = true;
+        return result;
+    }
+
+    bool press()
+    {
+        for (const Key &k : m_keys) {
+            m_log += k.keys + " ";
+            for (const std::string &s : splitKeys(k.keys)) core_press(keyId(s));
+            if (k.checked && !k.shown.shownAs(core_display())) {
+                m_log += "-> " + std::string(core_display()) + ", not " + k.shown.text();
+                return false;
+            }
+        }
+        m_keys.clear();
+        return true;
+    }
+
+public:
+    Session(const Mode &mode, std::mt19937 &random) : m_mode(mode), m_random(random) {}
+    const std::string &log() const { return m_log; }
+
+    // false: a wrong number on the display. A calculation the model is not sure of is replaced by another one
+    bool run(int layout, int *calculations)
+    {
+        prepare();
+        core_set_layout(layout);
+        if (!m_mode.setup.empty()) { key(m_mode.setup); if (!press()) return false; }
+        for (int i = 0, attempts = 0; i < 6 && attempts < 30; attempts++) {
+            const Session before = *this;
+            try {
+                m_operated = false;
+                Value v = level(0, 2, m_hasResult && chance(3));
+                if (chance(4))                                      // "=" closes the parentheses
+                    while (m_keys.size() > 1 && m_keys.back().keys == ")") m_keys.pop_back();
+                for (int again = 0; again == 0 || chance(3); again++) {
+                    // "5 + 3 =", then "7 =" gives 10
+                    if (!m_repeat.empty() && !m_operated) v = apply(std::string(m_repeat), v, Value(m_repeated));
+                    m_operated = false;
+                    v = key("=", v);
+                }
+                m_result = v;
+            } catch (const Unsure &) {
+                m_keys.clear();
+                m_result = before.m_result;
+                m_memory = before.m_memory;
+                m_hasMemory = before.m_hasMemory;
+                m_failed = false;
+                m_nesting = 0;
+                m_repeat = before.m_repeat;
+                m_repeated = before.m_repeated;
+                continue;
+            }
+            i++;
+            if (!press()) return false;
+            ++*calculations;
+            m_hasResult = !m_failed;
+            if (m_failed || chance(8)) {
+                m_failed = false;
+                key("c", m_mode.zero());
+                if (!press()) return false;
+                m_repeat.clear();
+                m_hasResult = false;
+            }
+        }
+        return true;
+    }
+};
+
+}
+
+template <class Mode> static void check(const Mode &mode, int layout, int sessions)
+{
+    std::mt19937 random(1);
+    int calculations = 0;
+    std::vector<std::string> wrong;
+    for (int i = 0; i < sessions; i++) {
+        Session<Mode> session(mode, random);
+        if (session.run(layout, &calculations)) continue;
+        wrong.push_back(session.log());
+    }
+    std::sort(wrong.begin(), wrong.end(), [](const auto &a, const auto &b) { return a.size() < b.size(); });
+    for (size_t i = 0; i < wrong.size() && i < 10; i++) FAIL_CHECK(wrong[i]);       // the shortest are the clearest
+    CHECK(calculations > sessions * 5);         // the model must not give up too often
+    std::printf("  %d calculations in %d sessions, wrong sessions: %d\n", calculations, sessions, int(wrong.size()));
+}
+
+TEST_CASE("standard mode")   { check(DecimalMode(false), LAYOUT_STANDARD, 1000); }
+TEST_CASE("scientific mode") { check(DecimalMode(true), LAYOUT_SCIENTIFIC, 1000); }
+
+TEST_CASE("integer modes")
+{
+    check(IntegerMode("hex", 16, "qword", 64), LAYOUT_SCIENTIFIC, 500);
+    check(IntegerMode("hex", 16, "dword", 32), LAYOUT_SCIENTIFIC, 500);
+    check(IntegerMode("oct", 8, "word", 16), LAYOUT_SCIENTIFIC, 500);
+    check(IntegerMode("bin", 2, "byte", 8), LAYOUT_SCIENTIFIC, 500);
+}

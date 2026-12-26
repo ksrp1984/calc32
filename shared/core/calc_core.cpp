@@ -126,7 +126,10 @@ static void pending_equal(void)
     } else {
         while (!pending.empty() && !calc.is_nan) {
             pending_run(&x, 1);
-            if (!pending.empty()) pending.pop_back();       /* "=" closes the parentheses */
+            if (!pending.empty()) {                         /* "=" closes the parentheses */
+                pending.pop_back();
+                repeat_op = 0;
+            }
         }
     }
     if (calc.is_nan) pending_clear();
@@ -164,6 +167,7 @@ static void pending_close(void)
     pending_run(&x, 1);
     if (calc.is_nan) return;
     pending.pop_back();
+    repeat_op = 0;                                          /* "=" must not repeat what was in the parentheses */
     rpn_copy(&calc.code, &x.number);
 }
 

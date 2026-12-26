@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(calc32 VERSION 1.0.2 LANGUAGES C CXX)
+project(calc32 VERSION 1.0.3 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -166,6 +166,7 @@ function(calc_test name)
 endfunction()
 
 calc_test(test_core calccore catch2)
+calc_test(test_logic calccore catch2)
 calc_test(test_golden calcref catch2)
 calc_test(test_app calcapp catch2)
 calc_test(test_xp calccore catch2)

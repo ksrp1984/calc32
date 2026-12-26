@@ -56,6 +56,9 @@ checks the Qt window, uses QtTest. Without Qt installed:
 One line of a table can be run by its name: `./test_core "known answers" -c "10 + 0 / 7 ="`.
 
 * `test_core` - known answers, comparison with libm, 100,000 random key presses for stability
+* `test_logic` - random calculations against an independent model of the buttons, compared after every key: parentheses,
+  repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. `test_engines` and `test_golden`
+  compare engines that share the button logic and cannot see a mistake in it
 * `test_precision` - functions checked to the 30th digit against MPFR (built only if `libmpfr-dev` is installed)
 * `test_engines` - 6,000 random sessions: Ratpack against the original ReactOS engine, within `double` precision
 * `test_golden` - 2,500 recorded sessions of the original ReactOS Calc (`golden.txt`), compared after every key press.
