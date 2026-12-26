@@ -14,7 +14,7 @@ typedef long long i64;
     static void name(calc_number_t *r, const calc_number_t *x, const calc_number_t *y) \
     { const i64 a = num_to_i64(x), b = num_to_i64(y); (void)a; (void)b; num_from_i64(r, i64(expr)); }
 
-static i64 fail() { calc.is_nan = TRUE; return 0; }
+static i64 fail() { calc.is_nan = true; return 0; }
 static i64 int_div(i64 a, i64 b) { return b == 0 ? fail() : b == -1 ? i64(0 - u64(a)) : a / b; }
 static i64 int_mod(i64 a, i64 b) { return b == 0 ? fail() : b == -1 ? 0 : a % b; }
 static i64 int_pow(i64 a, i64 b)
@@ -89,7 +89,7 @@ void run_operator(calc_node_t *result, calc_node_t *a, calc_node_t *b, unsigned 
         percent_mode = false;
     } else
         op = operator_list[operation].op_i;
-    if (op == nullptr) { calc.is_nan = TRUE; return; }      // 5 Mod 3 %
+    if (op == nullptr) { calc.is_nan = true; return; }      // 5 Mod 3 %
 
     calc_number_t x = a->number, y = b->number;
     if (a_dec != b_dec) {                                   // the base was changed between the operands

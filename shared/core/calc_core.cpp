@@ -5,10 +5,12 @@
  * The order of actions in core_command() follows DlgMainProc on purpose.
  * What the original sent through PostMessage is executed immediately.
  */
-#include "backend.h"            // engine/ (Ratpack) or tests/reactos-engine/ (double)
+#include "backend.h"            // shared/engine/ (Ratpack) or tests/reactos-engine/ (double)
 #include "conv_table.h"
 #include "calc_core.h"
 #include "tables.inc"
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 calc_t calc;
@@ -27,14 +29,14 @@ static void core_command(int idc);
  *
  * The original decided "no new number was typed" by looking at the text buffer, so after ")", MR or
  * a lone 0 the next operator threw the pending one away: (1+2)+(3+4)+(5*6) gave 30, 10+0/7 gave 0.
- * Here the last command is remembered instead. The original code (engine/rpn.cpp) is still used
+ * Here the last command is remembered instead. The original code (shared/engine/rpn.cpp) is still used
  * when calc_fixes = 0. Unlike XP, standard mode has operator precedence and "x * y % =" is not squared.
  */
 static std::vector<calc_node_t> pending;
 static int           op_pressed;        /* the last command was a binary operator */
 static calc_number_t left_value;        /* what a percentage is taken of */
 static calc_number_t repeat_value;      /* 5 + 3 = = : the operand and the operator to repeat */
-static DWORD         repeat_base;
+static unsigned int  repeat_base;
 static unsigned int  repeat_op;
 
 static int precedence(unsigned int op)
@@ -235,7 +237,7 @@ static void build_operand(int idc)
     case IDC_RADIO_DEC:
         if (n >= SIZEOF(calc.buffer)-1)
             return;
-        if (DEC_INPUT_LIMIT && !calc.sci_in) {
+        if (DEC_INPUT_LIMIT > 0 && !calc.sci_in) {
             /* the engine would not keep more digits anyway */
             const char *p = calc.buffer;
             int digits = 0;
@@ -267,7 +269,7 @@ static void build_operand(int idc)
 static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int base)
 {
     if (calc_fixes && base == IDC_RADIO_DEC && !num_is_finite(rpn))
-        calc.is_nan = TRUE;
+        calc.is_nan = true;
     if (calc.is_nan) {
         rpn_zero(&calc.code);
         snprintf(buffer, size, "%s", error_text);
@@ -278,7 +280,7 @@ static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int b
 
 static void set_rpn_result(calc_number_t *rpn)
 {
-    calc.sci_in = FALSE;
+    calc.sci_in = false;
     prepare_rpn_result(rpn, calc.buffer, SIZEOF(calc.buffer), calc.base);
     calc.ptr = calc.buffer + strlen(calc.buffer);
     update_lcd_display();
@@ -326,7 +328,7 @@ static void run_mem_op(calc_number_t *c, unsigned int op)
     cn.number = *c;
     cn.base = calc.base;
     run_operator(&calc.memory, &calc.memory, &cn, op);
-    calc.is_memory = TRUE;
+    calc.is_memory = true;
 }
 static void run_mp(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_ADD); }
 static void run_mm(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_SUB); }
@@ -357,8 +359,8 @@ static void run_canc(calc_number_t *c)
     pending_clear();
     flush_postfix();
     rpn_zero(c);
-    calc.sci_out = FALSE;
-    calc.sci_in  = FALSE;
+    calc.sci_out = false;
+    calc.sci_in  = false;
     flag_inv = flag_hyp = 0;
 }
 
@@ -429,7 +431,7 @@ void core_stat_load(int n)
     if (p == NULL) return;
     rpn_copy(&calc.code, &p->num);
     num_change_base(&calc.code, p->base, calc.base);
-    calc.is_nan = FALSE;
+    calc.is_nan = false;
     op_pressed = 0;
     display_rpn_result(&calc.code);
 }
@@ -581,7 +583,7 @@ static void run_function(int idc)
         if (idc == function_table[x].idc) { f = &function_table[x]; break; }
     if (!f || (calc.is_nan && f->check_nan)) return;
     if (calc_fixes && calc.is_nan && idc != IDC_BUTTON_CANC) return;     /* as in XP: only C or CE clears an error */
-    calc.is_nan = FALSE;
+    calc.is_nan = false;
 
     switch (get_modifiers() & f->range) {
     case 0:                         cb = f->direct;  break;
@@ -607,7 +609,7 @@ static void run_back(void)
     if (calc.sci_in) {
         if (calc.esp == 0) {
             char *e = strchr(calc.ptr, 'e');
-            calc.sci_in = FALSE;
+            calc.sci_in = false;
             if (e) *e = '\0';
             update_lcd_display();
         } else {
@@ -695,7 +697,7 @@ static void core_command(int idc)
         break;
     }
     case IDC_RADIO_DEC: case IDC_RADIO_HEX: case IDC_RADIO_OCT: case IDC_RADIO_BIN:
-        calc.is_nan = FALSE;
+        calc.is_nan = false;
         if ((int)calc.base != idc) {
             convert_text2number(&calc.code);
             convert_real_integer(idc);
@@ -705,11 +707,11 @@ static void core_command(int idc)
         break;
     case IDC_RADIO_DEG: case IDC_RADIO_RAD: case IDC_RADIO_GRAD:
         calc.degr = idc;
-        calc.is_nan = FALSE;
+        calc.is_nan = false;
         break;
     case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
         calc.size = idc;
-        calc.is_nan = FALSE;
+        calc.is_nan = false;
         convert_text2number(&calc.code);
         apply_int_mask(&calc.code);
         display_rpn_result(&calc.code);
@@ -741,11 +743,11 @@ static void core_command(int idc)
     case IDC_BUTTON_SIGN: run_sign(); break;
     case IDC_BUTTON_MC:
         rpn_zero(&calc.memory.number);
-        calc.is_memory = FALSE;
+        calc.is_memory = false;
         break;
     case IDC_BUTTON_MR:
         if (calc.is_memory || calc_fixes) {             /* an empty memory is 0, as in XP */
-            calc.is_nan = FALSE;
+            calc.is_nan = false;
             memory_to_current_base();
             rpn_copy(&calc.code, &calc.memory.number);
             display_rpn_result(&calc.code);
@@ -754,7 +756,7 @@ static void core_command(int idc)
     case IDC_BUTTON_EXP:
         if (calc.sci_in || calc.is_nan || calc.buffer == calc.ptr) break;
         if (calc_fixes && strchr(calc.buffer, 'e')) break;     /* already has an exponent: 1.5e+20 */
-        calc.sci_in = TRUE;
+        calc.sci_in = true;
         calc.esp = 0;
         build_operand(IDC_STATIC);
         break;
@@ -772,7 +774,7 @@ static void core_command(int idc)
 
 /* ---------- public interface ---------- */
 
-static BYTE base_mask(void)
+static unsigned base_mask(void)
 {
     switch (calc.base) {
     case IDC_RADIO_HEX: return BITMASK_HEX_MASK;
@@ -827,7 +829,7 @@ int core_press(int idc)
     return 1;
 }
 
-int core_key(int ch, int vk, int ctrl, int (*exists)(int, void *), void *ctx)
+int core_key(int ch, int key, int ctrl, int (*exists)(int, void *), void *ctx)
 {
     unsigned int x;
 
@@ -838,14 +840,14 @@ int core_key(int ch, int vk, int ctrl, int (*exists)(int, void *), void *ctx)
             hit = (k->mask & BITMASK_IS_CTRL) ? (ctrl && ctrl - 'A' + 1 == k->key)
                                               : (!ctrl && ch && ch == k->key);
         else
-            hit = vk && vk == k->key;
+            hit = key && key == k->key;
         if (hit && exists(k->idc, ctx)) return k->idc;
     }
-    if (calc.layout == CALC_LAYOUT_SCIENTIFIC && vk) {
+    if (calc.layout == CALC_LAYOUT_SCIENTIFIC && key) {
         const key2code_t *k = (calc.base == IDC_RADIO_DEC) ? key2code_base10 : key2code_base16;
         x = (calc.base == IDC_RADIO_DEC) ? SIZEOF(key2code_base10) : SIZEOF(key2code_base16);
         for (; x--; k++)
-            if (k->key == vk) return k->idc;
+            if (k->key == key) return k->idc;
     }
     return 0;
 }
@@ -893,12 +895,12 @@ void core_set_layout(int layout)
     flag_inv = flag_hyp = 0;
     calc.layout = layout;
     rpn_zero(&calc.code);
-    calc.sci_out = FALSE;
+    calc.sci_out = false;
     calc.base = IDC_RADIO_DEC;
     calc.size = IDC_RADIO_QWORD;
     calc.degr = IDC_RADIO_DEG;
     calc.ptr  = calc.buffer;
-    calc.is_nan = FALSE;
+    calc.is_nan = false;
     display_rpn_result(&calc.code);
 }
 

@@ -2,8 +2,7 @@
 // so that both engines share the button logic (core/).
 #pragma once
 #include <memory>
-#include "windows.h"
-#include "resource.h"
+#include "calc_core.h"
 
 struct RatHolder;                                   // owns a PRAT, see number.cpp
 
@@ -30,28 +29,28 @@ enum {
 struct calc_node_t {
     calc_number_t number;
     unsigned int  operation = 0;
-    DWORD         base = 0;
+    unsigned int  base = 0;
 };
 
 struct statistic_t {
     calc_number_t num;
-    DWORD         base = 0;
+    unsigned int  base = 0;
     void         *next = nullptr;
 };
 
 enum { CALC_LAYOUT_SCIENTIFIC = 0, CALC_LAYOUT_STANDARD, CALC_LAYOUT_CONVERSION };
 
 struct calc_t {
-    DWORD         layout = 0;
+    unsigned int  layout = 0;
     char          buffer[MAX_CALC_SIZE] = {};
     char          source[MAX_CALC_SIZE] = {};
     char         *ptr = nullptr;
     calc_number_t code, prev;
     calc_node_t   memory;
     statistic_t  *stat = nullptr;
-    BOOL          is_memory = 0, is_nan = 0, sci_out = 0, sci_in = 0, usesep = 0;
+    bool          is_memory = false, is_nan = false, sci_out = false, sci_in = false, usesep = false;
     int           esp = 0;
-    DWORD         base = 0, size = 0, degr = 0;
+    unsigned int  base = 0, size = 0, degr = 0;
     unsigned int  last_operator = 0, prev_operator = 0;
     char          sDecimal[8] = {}, sThousand[8] = {};
 };
@@ -96,7 +95,7 @@ void convert_text2number_2(calc_number_t *a);
 void convert_real_integer(unsigned int base);
 
 static inline bool num_is_finite(const calc_number_t *) { return true; }   // otherwise calc.is_nan is already set
-void num_change_base(calc_number_t *n, DWORD from, DWORD to);
+void num_change_base(calc_number_t *n, unsigned int from, unsigned int to);
 
 // operations for rpn.cpp; they set calc.is_nan on error
 typedef void (*operator_call)(calc_number_t *r, const calc_number_t *a, const calc_number_t *b);

@@ -1,27 +1,41 @@
 // Window tests: mouse, keyboard, menus, clipboard, layout.
 #include "keys.h"
+#include "app.h"
+#include "layout.h"
 #include "mainwindow.h"
-#include "theme.h"
+#include "system.h"
+#include "themes.h"
+#include <QtTest>
 #include <QtWidgets>
 
 class TestUi : public QObject
 {
     Q_OBJECT
     MainWindow *w = nullptr;
+    calc32::App *app = nullptr;
+    QtClipboard clipboardQt;
+    QtSettings settings;
+    enum { Light, Dark, Classic };                              // indices into calc32::themes
     QString lcd() const { return qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT))->text(); }
     void click(const QString &keys)
     {
-        for (const QString &k : splitKeys(keys)) {
+        for (const std::string &k : splitKeys(keys.toStdString())) {
             QWidget *b = w->control(keyId(k));
-            QVERIFY2(b, qPrintable(k));
+            QVERIFY2(b, k.c_str());
             QTest::mouseClick(b, Qt::LeftButton);
         }
     }
-    void open(int layout, bool russian = true)
+    void close() { delete app; app = nullptr; delete w; w = nullptr; }
+    void open(int layout, bool russian = true, int theme = Light)
     {
-        delete w;
-        core_reset(); core_set_layout(layout);
-        w = new MainWindow(russian);
+        close();
+        settings.setValue("layout", std::to_string(layout));
+        settings.setValue("language", russian ? "ru" : "en");
+        settings.setValue("theme", calc32::themes[theme].key);
+        settings.setValue("UseSep", "false");
+        w = new MainWindow;
+        app = new calc32::App(*w, clipboardQt, settings, qtSystem());
+        app->start();
         w->show();
     }
 private slots:
@@ -29,11 +43,9 @@ private slots:
     {
         QCoreApplication::setOrganizationName(QStringLiteral("calc32-test"));
         QStandardPaths::setTestModeEnabled(true);
-        applyTheme(Theme::Light);
         QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
-        applyLocale(QLocale());
     }
-    void cleanupTestCase() { delete w; }
+    void cleanupTestCase() { close(); }
 
     void mouse()
     {
@@ -177,13 +189,12 @@ private slots:
     {
         QTest::addColumn<int>("layout"); QTest::addColumn<bool>("ru"); QTest::addColumn<int>("theme");
         for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int r = 0; r < 2; r++)
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(themeKey(Theme(t))).arg(l).arg(r ? "ru" : "en"))) << l << bool(r) << t;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(QLatin1String(calc32::themes[t].key)).arg(l).arg(r ? "ru" : "en"))) << l << bool(r) << t;
     }
     void layoutIsClean()
     {
         QFETCH(int, layout); QFETCH(bool, ru); QFETCH(int, theme);
-        applyTheme(Theme(theme));
-        open(layout, ru);
+        open(layout, ru, theme);
         QList<QWidget *> all;
         for (QObject *o : w->centralWidget()->children()) {
             auto *c = qobject_cast<QWidget *>(o);
@@ -204,7 +215,7 @@ private slots:
     {
         open(LAYOUT_SCIENTIFIC);
         click(QStringLiteral("hex 0 not bin"));
-        core_set_grouping(1); w->command(IDC_BUTTON_FOCUS);
+        core_set_grouping(1); app->command(IDC_BUTTON_FOCUS);
         auto *l = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
         QCOMPARE(l->text().remove(QLatin1Char(' ')).size(), 64);
         QVERIFY(l->fontMetrics().horizontalAdvance(l->text()) <= l->contentsRect().width());
@@ -223,12 +234,11 @@ private slots:
         if (!QFontInfo(QFont(family)).family().startsWith(family)) QSKIP("font not installed");
         QStringList cut;
         for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int ru = 0; ru < 2; ru++) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
-            applyTheme(Theme(t));
+            open(l, ru, t);
             QFont f = QApplication::font();
             f.setFamily(family);
             QApplication::setFont(f);
-            open(l, ru);
-            if (hex) w->command(IDC_RADIO_HEX);
+            if (hex) app->command(IDC_RADIO_HEX);
             for (auto *b : w->centralWidget()->findChildren<QAbstractButton *>()) {
                 if (!b->isVisible()) continue;
                 const int need = b->isCheckable() ? b->sizeHint().width() : b->fontMetrics().horizontalAdvance(b->text()) + 4;
@@ -237,7 +247,6 @@ private slots:
             for (auto *lb : w->centralWidget()->findChildren<QLabel *>())
                 if (lb->fontMetrics().horizontalAdvance(lb->text()) > lb->width()) cut << lb->text();
         }
-        applyTheme(Theme::Light);
         cut.removeDuplicates();
         QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QStringLiteral("; "))));
     }
@@ -256,22 +265,21 @@ private slots:
     // the menu switches themes on the fly, the choice is saved, the displayed number is kept
     void themeSwitching()
     {
-        applyTheme(Theme::Light);
         open(LAYOUT_SCIENTIFIC);
         click(QStringLiteral("42"));
-        for (Theme t : { Theme::Dark, Theme::Classic, Theme::Light, Theme::Dark }) {
+        for (int t : { Dark, Classic, Light, Dark }) {
+            const calc32::Theme &theme = calc32::themes[t];
             QAction *found = nullptr;
             for (QAction *a : w->menuBar()->findChildren<QAction *>())
-                if (a->text() == themeTitle(t, true)) found = a;
+                if (a->text() == QString::fromUtf8(calc32::themeTitle(t, true))) found = a;
             QVERIFY(found);
             found->trigger();
             QCoreApplication::processEvents();
-            QVERIFY(currentTheme() == t);
+            QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(theme.window));
             QVERIFY(found->isChecked());
-            QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), themeKey(t));
+            QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), QLatin1String(theme.key));
             QCOMPARE(lcd(), QStringLiteral("42,"));
         }
-        QVERIFY(themeFromKey(QStringLiteral("no such theme")) == Theme::Light);
     }
 
     // the menu switches the language on the fly and keeps everything the user has entered
@@ -283,8 +291,6 @@ private slots:
             return false;
         };
         auto menuTitle = [this] { return w->menuBar()->actions().at(1)->text().remove(QLatin1Char('&')); };
-        applyTheme(Theme::Light);
-
         open(LAYOUT_SCIENTIFIC);
         click(QStringLiteral("2 + 40"));
         QVERIFY(choose("English"));
@@ -325,14 +331,12 @@ private slots:
 
         QVERIFY(choose("Same as system"));
         QCOMPARE(QSettings().value(QStringLiteral("language")).toString(), QStringLiteral("system"));
-        QVERIFY(languageFromKey(QStringLiteral("xx")) == Language::System);
     }
 
     // by actual pixels: labels of the dark theme are readable (WCAG AA, 4.5:1)
     void darkIsReadable()
     {
-        applyTheme(Theme::Dark);
-        open(LAYOUT_SCIENTIFIC);
+        open(LAYOUT_SCIENTIFIC, true, Dark);
         for (int id : { IDC_BUTTON_7, IDC_BUTTON_ADD, IDC_BUTTON_SIN, IDC_TEXT_OUTPUT, IDC_RADIO_HEX, IDC_CHECK_INV }) {
             QWidget *c = w->control(id);
             c->ensurePolished();
@@ -348,14 +352,13 @@ private slots:
     {
         const QString dir = qEnvironmentVariable("SCREENSHOTS");
         if (dir.isEmpty()) QSKIP("SCREENSHOTS is not set");
-        for (Theme t : { Theme::Light, Theme::Dark, Theme::Classic })
+        for (int t : { Light, Dark, Classic })
             for (int l = 0; l < 3; l++) {
-                applyTheme(t);
-                open(l);
+                open(l, true, t);
                 if (l != LAYOUT_CONVERSION) click(QStringLiteral("1234.5"));
                 if (l == LAYOUT_SCIENTIFIC) click(QStringLiteral("inv"));
                 QTest::qWait(150);
-                w->grab().save(QStringLiteral("%1/%2-%3.png").arg(dir, themeKey(t)).arg(l));
+                w->grab().save(QStringLiteral("%1/%2-%3.png").arg(dir, QLatin1String(calc32::themes[t].key)).arg(l));
             }
     }
 };

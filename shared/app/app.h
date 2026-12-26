@@ -1,0 +1,53 @@
+// Behaviour of the calculator window, the same for every frontend: what each button, key and menu item does,
+// what is shown afterwards, what is saved. The calculation itself is in core/, of which there is one per process.
+#pragma once
+#include "units.h"
+#include "window.h"
+
+namespace calc32 {
+
+class App : public Events {
+public:
+    App(Window &window, Clipboard &clipboard, Settings &settings, System system);
+    ~App() override;
+    App(const App &) = delete;
+    App &operator=(const App &) = delete;
+    void start();                                       // reads the settings and shows the window
+
+    void command(int id) override;
+    bool key(const KeyPress &press) override;
+    void choose(int combo, int index) override;
+    void menuOpening() override;
+    void closed(Form form) override;
+
+private:
+    enum class Language { System, Russian, English };   // of the interface; the number format always follows the system
+    static Language languageFromKey(const std::string &key);
+
+    void setLayout(int layout);
+    void setLanguage(Language language);
+    void setTheme(int theme);
+    void buildPage();
+    void refresh();
+    State state() const;
+    void copy();
+    void paste();
+    void openStatistics();
+    bool statisticsCommand(int id);
+    bool has(int id) const;                             // is there such a control in the current mode
+
+    Window    &m_window;
+    Clipboard &m_clipboard;
+    Settings  &m_settings;
+    const System m_system;
+    Page     m_page;
+    Units    m_units;
+    Language m_language = Language::System;
+    int  m_theme = 0;
+    bool m_russian = false;
+    bool m_decimalMenu = true;                          // the menu was built for Dec
+    bool m_canPaste = true;
+    bool m_statistics = false;                          // the statistics window is open
+};
+
+} // namespace calc32

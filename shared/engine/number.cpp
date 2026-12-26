@@ -3,6 +3,8 @@
 #include "backend.h"
 #include "Ratpack/ratpak.h"
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 static const int      PRECISION = 32;               // significant digits, as in XP
@@ -64,7 +66,7 @@ void store(calc_number_t *c, Rat &r)
         static const Rat limit = [] { Rat t = power10(MAX_EXP10 / 2); t.mul(Rat(t)); return t; }();
         Rat a(r);
         if (a.negative()) a.negate();
-        if (e > MAX_EXP10 + 50 || !less(a, limit)) { calc.is_nan = TRUE; return; }
+        if (e > MAX_EXP10 + 50 || !less(a, limit)) { calc.is_nan = true; return; }
     }
     if (r.zero() || e < -MAX_EXP10) { c->r.reset(); return; }
     c->r = std::make_shared<const RatHolder>(r.p);
@@ -78,7 +80,7 @@ template <class F> void calculate(calc_number_t *out, F f)
         Rat r = f();
         store(out, r);
     } catch (...) {
-        calc.is_nan = TRUE;
+        calc.is_nan = true;
     }
 }
 template <class F> void unary(calc_number_t *c, F f)
@@ -172,7 +174,7 @@ bool decimal() { return calc.base == IDC_RADIO_DEC; }
 long long num_to_i64(const calc_number_t *n)
 {
     try { return (long long)toU64(Rat(*n)); }
-    catch (...) { calc.is_nan = TRUE; return 0; }
+    catch (...) { calc.is_nan = true; return 0; }
 }
 
 void num_from_i64(calc_number_t *n, long long v)
@@ -197,7 +199,7 @@ void apply_int_mask(calc_number_t *n)
     num_from_i64(n, (long long)((unsigned long long)num_to_i64(n) & mask));
 }
 
-void num_change_base(calc_number_t *n, DWORD from, DWORD to)
+void num_change_base(calc_number_t *n, unsigned int from, unsigned int to)
 {
     if (from == IDC_RADIO_DEC && to != IDC_RADIO_DEC) apply_int_mask(n);
     // Hex, Oct and Bin have no sign, so the way back is always unsigned, as in XP
@@ -211,8 +213,8 @@ void convert_text2number_2(calc_number_t *a)
 {
     unsigned long long u = 0;
     switch (calc.base) {
-    case IDC_RADIO_HEX: compat_scanf(calc.buffer, "%I64X", &u); break;
-    case IDC_RADIO_OCT: compat_scanf(calc.buffer, "%I64o", &u); break;
+    case IDC_RADIO_HEX: u = std::strtoull(calc.buffer, nullptr, 16); break;
+    case IDC_RADIO_OCT: u = std::strtoull(calc.buffer, nullptr, 8); break;
     case IDC_RADIO_BIN:
         for (const char *p = calc.buffer; *p; p++) u = (u << 1) | (*p == '1');
         break;
@@ -282,13 +284,10 @@ void prepare_rpn_result_2(calc_number_t *n, char *buffer, int size, int base)
         return;
     }
     const unsigned long long u = (unsigned long long)num_to_i64(n);
-    if (base == IDC_RADIO_HEX)      snprintf(buffer, size, "%llX", u);
-    else if (base == IDC_RADIO_OCT) snprintf(buffer, size, "%llo", u);
-    else {
-        std::string s;
-        for (unsigned long long v = u; v; v >>= 1) s.insert(s.begin(), char('0' + (v & 1)));
-        snprintf(buffer, size, "%s", u ? s.c_str() : "0");
-    }
+    const unsigned bits = base == IDC_RADIO_HEX ? 4 : base == IDC_RADIO_OCT ? 3 : 1;     // in one digit
+    std::string s;
+    for (unsigned long long v = u; v; v >>= bits) s.insert(s.begin(), "0123456789ABCDEF"[v & ((1u << bits) - 1)]);
+    snprintf(buffer, size, "%s", u ? s.c_str() : "0");
 }
 
 // ---------- operations ----------
@@ -409,9 +408,10 @@ static unsigned long long int_root(unsigned long long v, unsigned n)
     unsigned long long lo = 1, hi = n == 2 ? 0xFFFFFFFFULL : 0x3FFFFFULL;   // 2^(64/n)
     while (lo < hi) {
         const unsigned long long mid = lo + (hi - lo + 1) / 2;
-        unsigned long long p = 1; bool over = false;
-        for (unsigned i = 0; i < n && !over; i++) over = __builtin_mul_overflow(p, mid, &p);
-        if (!over && p <= v) lo = mid; else hi = mid - 1;
+        unsigned long long p = 1;
+        unsigned i = 0;
+        while (i < n && p <= v / mid) { p *= mid; i++; }                    // p never exceeds v
+        if (i == n) lo = mid; else hi = mid - 1;
     }
     return lo;
 }

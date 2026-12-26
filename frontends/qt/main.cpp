@@ -1,9 +1,7 @@
+#include "app.h"
 #include "mainwindow.h"
-#include "theme.h"
+#include "system.h"
 #include <QtWidgets>
-extern "C" {
-#include "calc_core.h"
-}
 
 int main(int argc, char **argv)
 {
@@ -24,13 +22,12 @@ int main(int argc, char **argv)
         for (const char *k : { "layout", "UseSep", "theme", "pos" })
             if (old.contains(QLatin1String(k))) s.setValue(QLatin1String(k), old.value(QLatin1String(k)));
     }
-    applyTheme(themeFromKey(s.value(QStringLiteral("theme")).toString()));
-    core_reset();
-    applyLocale(QLocale());
-    core_set_layout(qBound(0, s.value(QStringLiteral("layout"), int(LAYOUT_STANDARD)).toInt(), 2));
-    core_set_grouping(s.value(QStringLiteral("UseSep"), false).toBool());
 
-    MainWindow w(isRussian(languageFromKey(s.value(QStringLiteral("language")).toString())));
+    MainWindow w;
+    QtClipboard clipboard;
+    QtSettings settings;
+    calc32::App calculator(w, clipboard, settings, qtSystem());
+    calculator.start();
     if (s.contains(QStringLiteral("pos"))) w.move(s.value(QStringLiteral("pos")).toPoint());
     w.show();
     return app.exec();

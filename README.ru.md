@@ -69,3 +69,4 @@ GNU LGPL 2.1 или новее, текст в [LICENSE](LICENSE).
 * ReactOS Calc: © 2007-2017 Carlo Bramini, LGPL 2.1 или новее (по заголовкам файлов). Исходники из ReactOS, коммит
   `2f40c31e5e7cbee91ebfa69e0c4394455198c664`; лежавший рядом `copying.txt` (GPL 2) сохранён в `tests/reactos-engine/COPYING`.
 * Ratpack: © Microsoft Corporation, [MIT](third_party/ratpack/LICENSE).
+* Catch2 (только для тестов): © Catch2 Authors, [BSL-1.0](third_party/catch2/LICENSE.txt).

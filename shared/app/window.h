@@ -1,0 +1,111 @@
+// What the calculator needs from a window library, and what it tells the calculator.
+// Interfaces only: a new frontend implements Window, Clipboard and Settings, and passes the user's actions to Events.
+// Texts are UTF-8, sizes are pixels at 100% scale, id is an IDC_* or IDM_* number from resource.h.
+#pragma once
+#include <map>
+#include <string>
+#include <vector>
+
+namespace calc32 {
+
+enum class Form { Main, Statistics };
+
+struct Menu {
+    int id;                                     // 0: a separator or a submenu
+    std::string text;                           // "&" marks the access key, the shortcut follows "\t"; empty: a separator
+    bool checkable;
+    bool exclusive;                             // submenu: exactly one of its items is checked
+    std::vector<Menu> items;                    // not empty: a submenu
+};
+
+enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List };
+enum class Role { Plain, Red, Blue, Purple };   // colour of a button label; the theme picks the shade
+struct Rect { int x, y, w, h; };
+
+struct Control {
+    int id;
+    Kind kind;
+    std::string text;
+    Rect rect;
+    Role role;
+    std::vector<Menu> menu;                     // context menu
+};
+
+struct Page {
+    std::string title;
+    int width, height;
+    std::vector<Control> controls;
+};
+
+struct ItemState {                              // of a control or a menu item
+    bool enabled = true, visible = true, checked = false;
+    std::string text;
+    std::vector<std::string> list;              // Combo, List
+    int current = -1;                           // Combo: the chosen line
+};
+using State = std::map<int, ItemState>;         // a menu item uses only enabled and checked
+
+struct Theme {
+    const char *key;                            // name in the settings file
+    unsigned window, base, text, disabled, highlight, highlightText, red, blue, purple;     // 0xRRGGBB
+};
+
+struct KeyPress {
+    int  key = 0;                               // CORE_KEY_* or 0
+    char ch = 0;                                // the typed ASCII character; with Ctrl: the letter
+    bool ctrl = false;
+    bool repeat = false;                        // the key is being held down
+};
+
+// From the window to the calculator
+class Events {
+public:
+    virtual ~Events() = default;
+    virtual void command(int id) = 0;           // a button or a menu item, also a standard copy or paste shortcut
+    virtual bool key(const KeyPress &press) = 0;        // false: the calculator does not use this key
+    virtual void choose(int combo, int index) = 0;      // the user picked a line of a Combo
+    virtual void menuOpening() = 0;             // before a menu is shown
+    virtual void closed(Form form) = 0;         // the user closed the window
+};
+
+// From the calculator to the window
+class Window {
+public:
+    virtual ~Window() = default;
+    virtual void setEvents(Events *events) = 0;
+    virtual void setTheme(const Theme &theme) = 0;
+    virtual void buildForm(Form form, const Page &page) = 0;        // create or replace the contents and show it
+    virtual void closeStatistics() = 0;                             // without calling Events::closed
+    virtual void activateForm(Form form) = 0;                       // bring it to the front
+    virtual void focusKeys() = 0;                                   // typing goes to the calculator again, not to a list
+    virtual void buildMenu(const std::vector<Menu> &menu) = 0;      // the menu bar
+    virtual void showState(const State &state) = 0;
+    virtual void flashButton(int id) = 0;                           // show it pressed for a moment
+    virtual void showAbout(const std::string &name, const std::string &version, const std::string &text) = 0;
+    virtual std::string selectedText() const = 0;                   // the part of the number selected with the mouse
+    virtual int selectedRow() const = 0;                            // of the statistics list; -1: none
+};
+
+class Clipboard {
+public:
+    virtual ~Clipboard() = default;
+    virtual bool hasText() const = 0;
+    virtual std::string text() const = 0;
+    virtual void setText(const std::string &text) = 0;
+};
+
+class Settings {
+public:
+    virtual ~Settings() = default;
+    virtual std::string value(const std::string &key) const = 0;    // empty: not saved yet
+    virtual void setValue(const std::string &key, const std::string &value) = 0;
+};
+
+// Facts about the system the program runs on
+struct System {
+    std::string decimal, group;                 // separators in numbers
+    bool russian;                               // the interface language of the system
+    std::string toolkit;                        // name and version, for the About window
+};
+
+} // namespace calc32

@@ -4,28 +4,53 @@
 
 | Directory | Contents |
 |---|---|
-| `core/` | Button logic: `winmain.c` from ReactOS without the window; the order of operations follows Windows XP |
-| `engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
+| `shared/core/` | Button logic: `winmain.c` from ReactOS without the window; the order of operations follows Windows XP |
+| `shared/engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
-| `compat/` | Win32 types; locale-independent printf/scanf |
-| `ui/` | The Qt window; `resources.inc` is generated from the ReactOS `lang/*.rc` files |
-| `tests/`, `tools/` | Tests; `tests/reactos-engine/` holds the original `double` engine for comparison |
+| `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
+| `shared/app/` | Behaviour of the window without a window library; `resources.inc` is generated from the ReactOS `lang/*.rc` files |
+| `frontends/qt/` | The Qt frontend: draws what `shared/app` tells it and reports what the user does |
+| `tests/`, `tools/` | Tests; `tests/reactos-engine/` holds the original `double` engine for comparison, with a stand-in for `windows.h` |
+
+Everything in `shared/` uses only standard C and C++: no operating system, no window library, no compiler extensions.
+CI runs its tests on Linux (GCC), Windows (MSVC) and macOS (Clang, ARM).
+
+## The window and its frontend
+
+`shared/app/window.h` contains only interfaces:
+
+| Interface | Implemented by | Purpose |
+|---|---|---|
+| `Window` | the frontend | show a page, a menu, the state of the controls |
+| `Clipboard`, `Settings` | the frontend | text of the clipboard, saved settings |
+| `Events` | `App` | a button, a key, a menu item, a closed window |
+
+`App` decides what every button, key and menu item does and what is shown afterwards; `Units` keeps the lists of the unit
+conversion; `layout.cpp` makes pages and menus from the ReactOS resources. A frontend contains no such decisions.
+`frontends/qt/main.cpp` connects the parts. The calculation in `shared/core/` is global, so there is one calculator per process.
 
 Numbers are stored as fractions with 32-digit precision, up to 9.99e+9999. `1/3*3` is exactly 1.
 
-The wrapper `engine/number.cpp` works around weak spots of Ratpack: logarithms and fractional powers of huge numbers
+The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logarithms and fractional powers of huge numbers
 (`ln 1e9999` returned 0), the sign of `arctan` of huge numbers, and hanging on `sin 1e9999`
 (arguments above 1e100 give "Error").
 
 ## Themes
 
 `View -> Theme`: Light (default), Dark, Classic. The choice is saved. Colours are in the `themes[]` table in
-`ui/theme.cpp`; a new theme is one more row there plus a value in `enum class Theme`.
+`shared/app/themes.cpp`, the look of the buttons in Qt is in `frontends/qt/theme.cpp`; a new theme is one more row in each and a title.
 The title bar is drawn by the window manager and is not affected.
 
 ## Tests
 
     cd build && ctest --output-on-failure
+
+The tests of the calculations and of the behaviour use [Catch2](https://github.com/catchorg/Catch2) and do not need Qt. Only `test_ui`, which
+checks the Qt window, uses QtTest. Without Qt installed:
+
+    cmake -S . -B build -DBUILD_GUI=OFF && cmake --build build -j && ctest --test-dir build --output-on-failure
+
+One line of a table can be run by its name: `./test_core "known answers" -c "10 + 0 / 7 ="`.
 
 * `test_core` - known answers, comparison with libm, 100,000 random key presses for stability
 * `test_precision` - functions checked to the 30th digit against MPFR (built only if `libmpfr-dev` is installed)
@@ -34,8 +59,10 @@ The title bar is drawn by the window manager and is not affected.
   Checks the button logic together with the original engine. Sessions where the original crashed or printed NaN
   are left out; numbers may differ by 2e-14 because of different libm versions
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
+* `test_app` - behaviour of the window with a fake window, clipboard and settings: keyboard, menus, clipboard, statistics,
+  unit conversion, themes, languages, saved settings, overlapping controls
 * `test_install` - installing and uninstalling with umask 022, 027 and 077
-* `test_ui` - mouse, keyboard, menus, clipboard, statistics, themes, languages, layout (no display needed)
+* `test_ui` - the same through the real Qt window: mouse, selection, fonts, colours, cut off texts (no display needed)
 
 Memory checks: `cmake -S . -B build-asan -DSANITIZE=ON`.
 Window screenshots: `mkdir -p shots; SCREENSHOTS=$PWD/shots QT_QPA_PLATFORM=offscreen ./test_ui`.

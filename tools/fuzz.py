@@ -2,7 +2,7 @@
 """Compares the port with the original on random key presses: fuzz.py <count> [seed] [--save file]"""
 import os, random, re, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, here); import oracle
-ids = {m[1]: m[2] for m in re.finditer(r'#define IDC_(\w+)\s+(\d+)', open(here + '/../core/resource.h').read())}
+ids = {m[1]: m[2] for m in re.finditer(r'#define IDC_(\w+)\s+(\d+)', open(here + '/../shared/core/resource.h').read())}
 names = {v: k.replace('BUTTON_', '') for k, v in ids.items()}
 B = lambda s: [ids['BUTTON_' + x] for x in s.split()]
 digits = B('0 1 2 3 4 5 6 7 8 9')
@@ -14,8 +14,8 @@ sci = [(digits, 45), (B('DOT'), 3), (B('A B C D E F'), 8), (B('ADD SUB MULT DIV 
        ([ids['RADIO_' + x] for x in 'HEX DEC OCT BIN'.split()], 4),
        ([ids['RADIO_' + x] for x in 'DEG RAD GRAD QWORD DWORD WORD BYTE'.split()], 3), (['G'], 1)]
 units = [len(re.findall(r'^\s*DECLARE_CONV_UNIT', b, re.M)) for b in
-         [re.search(r'conv_%s\[\] = \{(.*?)DECLARE_CONV_END' % c, open(here + '/../core/conv_table.c').read(), re.S)[1]
-          for c in re.findall(r'^\s*DECLARE_CONV_CAT\((\w+)\)', open(here + '/../core/conv_table.c').read(), re.M)]]
+         [re.search(r'conv_%s\[\] = \{(.*?)DECLARE_CONV_END' % c, open(here + '/../shared/core/conv_table.c').read(), re.S)[1]
+          for c in re.findall(r'^\s*DECLARE_CONV_CAT\((\w+)\)', open(here + '/../shared/core/conv_table.c').read(), re.M)]]
 def case(r):
     lay = r.choice([0, 0, 0, 1, 1, 2]); out = []
     if lay == 0 and r.random() < .15: out.append('S')

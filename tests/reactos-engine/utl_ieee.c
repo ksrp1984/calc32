@@ -119,7 +119,7 @@ void convert_real_integer(unsigned int base)
     case IDC_RADIO_BIN:
     case IDC_RADIO_HEX:
         if (calc.base == IDC_RADIO_DEC) {
-            calc.code.i = (__int64)calc.code.f;
+            calc.code.i = DBL2INT64(calc.code.f);
             apply_int_mask(&calc.code);
         }
         break;

@@ -1,54 +1,49 @@
 // Comparison with a recording of the original ReactOS Calc (golden.txt) made under Wine.
+#include "catch_amalgamated.hpp"
 #include "keys.h"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
 
-class TestGolden : public QObject
+// libm versions differ in the last digit; everything else must match exactly
+static bool same(const std::vector<std::string> &a, const std::vector<std::string> &b)
 {
-    Q_OBJECT
-    // libm versions differ in the last digit; everything else must match exactly
-    static bool same(const QStringList &a, const QStringList &b)
-    {
-        if (a == b) return true;
-        if (a.size() != 3 || b.size() != 3 || a.mid(1) != b.mid(1)) return false;
-        bool o1, o2;
-        const double x = QString(a[0]).remove(QLatin1Char(',')).toDouble(&o1), y = QString(b[0]).remove(QLatin1Char(',')).toDouble(&o2);
-        return o1 && o2 && qAbs(x - y) <= 2e-14 * qMax(qAbs(x), qAbs(y));
-    }
-private slots:
-    void replay()
-    {
-        QFile f(QStringLiteral(TEST_DATA "/golden.txt"));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        calc_fixes = 0;                                 // exact behaviour of the original
-        core_reset(); core_set_locale(".", ","); core_set_error_text("Error");
-        int seqs = 0, keys = 0, bad = 0;
-        while (!f.atEnd()) {
-            const QString in = QString::fromUtf8(f.readLine()).trimmed();
-            const QStringList want = QString::fromUtf8(f.readLine()).remove(QLatin1Char('\n')).split(QLatin1Char('\t'));
-            const QStringList cmd = in.section(QLatin1Char(';'), 1).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            core_reset();
-            core_set_layout(in.section(QLatin1Char(';'), 0, 0).toInt());
-            for (int i = 0; i < cmd.size(); i++, keys++) {
-                const QString &c = cmd[i];
-                if (c[0] == QLatin1Char('G')) core_set_grouping(!core_grouping());
-                else if (c[0] == QLatin1Char('S')) core_stat_open(1);
-                else if (c[0] == QLatin1Char('K')) {
-                    const QStringList k = c.mid(1).split(QLatin1Char(','));
-                    core_convert(k[0].toInt(), k[1].toInt(), k[2].toInt());
-                } else core_press(c.toInt());
-                const QStringList got = { QString::fromUtf8(core_display()), QString::fromUtf8(core_paren()), QString::fromUtf8(core_memory()) };
-                if (!same(got, want[i].split(QLatin1Char('|')))) {
-                    qWarning() << "mismatch" << in << "step" << i + 1 << "ReactOS:" << want[i] << "port:" << got;
-                    bad++;
-                    break;
-                }
+    if (a == b) return true;
+    if (a.size() != 3 || b.size() != 3 || a[1] != b[1] || a[2] != b[2]) return false;
+    auto number = [](std::string s, double *v) { s.erase(std::remove(s.begin(), s.end(), ','), s.end()); return toDouble(s, v); };
+    double x = 0, y = 0;
+    return number(a[0], &x) && number(b[0], &y) && std::fabs(x - y) <= 2e-14 * std::fmax(std::fabs(x), std::fabs(y));
+}
+
+TEST_CASE("recording of ReactOS Calc")
+{
+    std::ifstream f(TEST_DATA "/golden.txt", std::ios::binary);
+    REQUIRE(f);
+    prepare(0);                                         // exact behaviour of the original
+    int sessions = 0, presses = 0;
+    for (std::string in, line; std::getline(f, in) && std::getline(f, line); sessions++) {
+        const auto want = split(line, '\t');
+        const size_t start = in.find(';');
+        std::istringstream commands(in.substr(start + 1));
+        core_reset();
+        core_set_layout(std::stoi(in.substr(0, start)));
+        size_t i = 0;
+        for (std::string c; commands >> c; i++, presses++) {
+            if (c[0] == 'G') core_set_grouping(!core_grouping());
+            else if (c[0] == 'S') core_stat_open(1);
+            else if (c[0] == 'K') {
+                const auto k = split(c.substr(1), ',');
+                core_convert(std::stoi(k.at(0)), std::stoi(k.at(1)), std::stoi(k.at(2)));
+            } else core_press(std::stoi(c));
+            const std::string got = std::string(core_display()) + '|' + core_paren() + '|' + core_memory();
+            if (!same(split(got, '|'), split(want.at(i), '|'))) {
+                CAPTURE(in, i + 1);
+                CHECK(got == want[i]);                  // one report per session
+                break;
             }
-            seqs++;
         }
-        calc_fixes = 1;
-        qInfo("sequences compared: %d, key presses: %d", seqs, keys);
-        QVERIFY(seqs > 1000);
-        QCOMPARE(bad, 0);
     }
-};
-QTEST_APPLESS_MAIN(TestGolden)
-#include "test_golden.moc"
+    WARN("sessions compared: " << sessions << ", key presses: " << presses);
+    CHECK(sessions > 1000);
+    calc_fixes = 1;
+}

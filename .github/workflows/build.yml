@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, refactor]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -40,6 +40,45 @@ jobs:
           path: build/*.deb
           if-no-files-found: error
 
+  # The engine and its tests must not depend on Qt
+  engine:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake g++ make libmpfr-dev
+          ! dpkg -l | grep -i libqt
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DBUILD_GUI=OFF
+          cmake --build build -j"$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # The shared code is the same on every system: other compilers, other standard libraries, another processor (macOS: ARM)
+  windows:
+    runs-on: windows-latest
+    steps: &shared-code
+      - uses: actions/checkout@v4
+      - if: runner.os == 'macOS'
+        run: |
+          brew install mpfr
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix)" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S . -B build -DBUILD_GUI=OFF
+          cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --verbose
+
+  # A release does not wait for this one: GitHub does not always have a free macOS machine
+  macos:
+    runs-on: macos-latest
+    steps: *shared-code
+
   # The package must install, start and be removed cleanly on every supported system
   install:
     needs: deb
@@ -76,7 +115,7 @@ jobs:
   # If the release was already made on the website, the package is added to it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: install
+    needs: [install, engine, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

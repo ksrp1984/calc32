@@ -1,6 +1,6 @@
 /*
  * The logic of the ReactOS calculator (winmain.c) without a window: commands in,
- * texts and button states out. Depends on neither Win32 nor Qt.
+ * texts and button states out. Standard C and C++ only: no operating system, no window library.
  */
 #ifndef CALC_CORE_H
 #define CALC_CORE_H
@@ -32,9 +32,17 @@ void core_paste(const char *text);
 int  core_grouping(void);
 void core_set_grouping(int on);
 
-/* Keyboard: ch is an upper-case character, vk is a VK_* code, ctrl is a letter pressed with Ctrl.
+/* Keys without a character. The window translates the codes of its own library into these. */
+enum {
+    CORE_KEY_BACK = 0x08, CORE_KEY_RETURN = 0x0D, CORE_KEY_ESCAPE = 0x1B,
+    CORE_KEY_INSERT = 0x2D, CORE_KEY_DELETE = 0x2E,
+    CORE_KEY_F2 = 0x71, CORE_KEY_F3, CORE_KEY_F4, CORE_KEY_F5, CORE_KEY_F6, CORE_KEY_F7,
+    CORE_KEY_F8, CORE_KEY_F9, CORE_KEY_F10, CORE_KEY_F11, CORE_KEY_F12
+};
+
+/* Keyboard: ch is an upper-case character, key is a CORE_KEY_* code, ctrl is a letter pressed with Ctrl.
  * exists() tells whether the current mode has the button. Returns IDC_* or 0. */
-int  core_key(int ch, int vk, int ctrl, int (*exists)(int idc, void *ctx), void *ctx);
+int  core_key(int ch, int key, int ctrl, int (*exists)(int idc, void *ctx), void *ctx);
 
 /* Statistics */
 void core_stat_open(int open);
@@ -44,6 +52,9 @@ void core_stat_text(int n, char *dst, int size);
 void core_stat_load(int n);
 void core_stat_delete(int n);
 void core_stat_clear(void);
+
+/* 1: with the ReactOS bugs fixed; 0: exactly like ReactOS, for the tests (see docs/reactos-bugs.md) */
+extern int calc_fixes;
 
 /* Unit conversion: indices into conv_table */
 void core_convert(int category, int from, int to);

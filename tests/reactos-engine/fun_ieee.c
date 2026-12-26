@@ -255,7 +255,7 @@ void rpn_fact(calc_number_t *c)
     if (calc.base == IDC_RADIO_DEC)
         c->f = fact;
     else
-        c->i = (__int64)fact;
+        c->i = DBL2INT64(fact);
 }
 
 __int64 logic_dbl2int(calc_number_t *a)
@@ -269,7 +269,7 @@ __int64 logic_dbl2int(calc_number_t *a)
         calc.is_nan = TRUE;
         return 0;
     }
-    return (__int64)int_part;
+    return DBL2INT64(int_part);
 }
 
 double logic_int2dbl(calc_number_t *a)
@@ -387,7 +387,7 @@ static __int64 cbrti(__int64 x) {
 void rpn_cbrt(calc_number_t *c)
 {
     if (calc.base == IDC_RADIO_DEC)
-#if defined(__GNUC__) && !defined(__REACTOS__)
+#if !defined(__REACTOS__)
         c->f = cbrt(c->f);
 #else
         c->f = pow(c->f,1./3.);
@@ -477,7 +477,7 @@ void rpn_ave(calc_number_t *c)
     if (calc.base == IDC_RADIO_DEC)
         c->f = ave;
     else
-        c->i = (__int64)ave;
+        c->i = DBL2INT64(ave);
 }
 
 void rpn_ave2(calc_number_t *c)
@@ -493,7 +493,7 @@ void rpn_ave2(calc_number_t *c)
     if (calc.base == IDC_RADIO_DEC)
         c->f = ave;
     else
-        c->i = (__int64)ave;
+        c->i = DBL2INT64(ave);
 }
 
 void rpn_sum(calc_number_t *c)
@@ -503,7 +503,7 @@ void rpn_sum(calc_number_t *c)
     if (calc.base == IDC_RADIO_DEC)
         c->f = sum;
     else
-        c->i = (__int64)sum;
+        c->i = DBL2INT64(sum);
 }
 
 void rpn_sum2(calc_number_t *c)
@@ -513,7 +513,7 @@ void rpn_sum2(calc_number_t *c)
     if (calc.base == IDC_RADIO_DEC)
         c->f = sum;
     else
-        c->i = (__int64)sum;
+        c->i = DBL2INT64(sum);
 }
 
 static void rpn_s_ex(calc_number_t *c, int pop_type)
@@ -547,7 +547,7 @@ static void rpn_s_ex(calc_number_t *c, int pop_type)
     if (calc.base == IDC_RADIO_DEC)
         c->f = dev;
     else
-        c->i = (__int64)dev;
+        c->i = DBL2INT64(dev);
 }
 
 void rpn_s(calc_number_t *c)

@@ -1,6 +1,6 @@
 diff -u a/fun_ieee.c b/fun_ieee.c
---- a/fun_ieee.c	2026-12-22 23:35:29.158092737 +0300
-+++ b/fun_ieee.c	2026-12-22 23:35:29.159594881 +0300
+--- a/fun_ieee.c	2026-12-25 20:25:59.539426634 +0300
++++ b/fun_ieee.c	2026-12-25 20:43:24.310850022 +0300
 @@ -109,7 +109,7 @@
          c->f = -1;
      else
@@ -10,6 +10,33 @@ diff -u a/fun_ieee.c b/fun_ieee.c
      else
          c->f = sin(angle);
  }
+@@ -255,7 +255,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = fact;
+     else
+-        c->i = (__int64)fact;
++        c->i = DBL2INT64(fact);
+ }
+ 
+ __int64 logic_dbl2int(calc_number_t *a)
+@@ -269,7 +269,7 @@
+         calc.is_nan = TRUE;
+         return 0;
+     }
+-    return (__int64)int_part;
++    return DBL2INT64(int_part);
+ }
+ 
+ double logic_int2dbl(calc_number_t *a)
+@@ -387,7 +387,7 @@
+ void rpn_cbrt(calc_number_t *c)
+ {
+     if (calc.base == IDC_RADIO_DEC)
+-#if defined(__GNUC__) && !defined(__REACTOS__)
++#if !defined(__REACTOS__)
+         c->f = cbrt(c->f);
+ #else
+         c->f = pow(c->f,1./3.);
 @@ -409,7 +409,7 @@
      double int_part;
  
@@ -19,9 +46,54 @@ diff -u a/fun_ieee.c b/fun_ieee.c
          calc.is_nan = TRUE;
      else {
          c->f = pow(10., c->f);
+@@ -477,7 +477,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = ave;
+     else
+-        c->i = (__int64)ave;
++        c->i = DBL2INT64(ave);
+ }
+ 
+ void rpn_ave2(calc_number_t *c)
+@@ -493,7 +493,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = ave;
+     else
+-        c->i = (__int64)ave;
++        c->i = DBL2INT64(ave);
+ }
+ 
+ void rpn_sum(calc_number_t *c)
+@@ -503,7 +503,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = sum;
+     else
+-        c->i = (__int64)sum;
++        c->i = DBL2INT64(sum);
+ }
+ 
+ void rpn_sum2(calc_number_t *c)
+@@ -513,7 +513,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = sum;
+     else
+-        c->i = (__int64)sum;
++        c->i = DBL2INT64(sum);
+ }
+ 
+ static void rpn_s_ex(calc_number_t *c, int pop_type)
+@@ -547,7 +547,7 @@
+     if (calc.base == IDC_RADIO_DEC)
+         c->f = dev;
+     else
+-        c->i = (__int64)dev;
++        c->i = DBL2INT64(dev);
+ }
+ 
+ void rpn_s(calc_number_t *c)
 diff -u a/rpn_ieee.c b/rpn_ieee.c
---- a/rpn_ieee.c	2026-12-22 23:35:29.158118009 +0300
-+++ b/rpn_ieee.c	2026-12-22 23:35:29.159573541 +0300
+--- a/rpn_ieee.c	2026-12-25 20:25:59.539588882 +0300
++++ b/rpn_ieee.c	2026-12-25 20:43:24.311141579 +0300
 @@ -250,6 +250,8 @@
  {
      if (b->i == 0)
@@ -105,3 +177,15 @@ diff -u a/rpn_ieee.c b/rpn_ieee.c
      stack = NULL;
  }
  
+diff -u a/utl_ieee.c b/utl_ieee.c
+--- a/utl_ieee.c	2026-12-25 20:25:59.480635298 +0300
++++ b/utl_ieee.c	2026-12-25 20:43:24.311518133 +0300
+@@ -119,7 +119,7 @@
+     case IDC_RADIO_BIN:
+     case IDC_RADIO_HEX:
+         if (calc.base == IDC_RADIO_DEC) {
+-            calc.code.i = (__int64)calc.code.f;
++            calc.code.i = DBL2INT64(calc.code.f);
+             apply_int_mask(&calc.code);
+         }
+         break;

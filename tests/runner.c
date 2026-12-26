@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "calc_core.h"
-extern int calc_fixes;
 int main(int argc, char **argv)
 {
     static char line[65536];

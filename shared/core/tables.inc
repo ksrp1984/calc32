@@ -1,4 +1,4 @@
-/* Tables from winmain.c of ReactOS Calc, taken over unmodified */
+/* Tables from winmain.c of ReactOS Calc; only the types and the key names are ours */
 
 #define MAKE_BITMASK4(_show_b16, _show_b10, _show_b8, _show_b2) \
     (((_show_b2)  << 0) | \
@@ -27,32 +27,16 @@
 #define CALC_CLR_BLUE       0x0000FF
 #define CALC_CLR_PURP       0xFF00FF
 
-/* Win32 virtual key codes */
-#define VK_BACK 0x08
-#define VK_RETURN 0x0D
-#define VK_ESCAPE 0x1B
-#define VK_INSERT 0x2D
-#define VK_DELETE 0x2E
-#define VK_F2 0x71
-#define VK_F3 0x72
-#define VK_F4 0x73
-#define VK_F5 0x74
-#define VK_F6 0x75
-#define VK_F7 0x76
-#define VK_F8 0x77
-#define VK_F9 0x78
-#define VK_F12 0x7B
-
 typedef struct {
-    CHAR key; // Virtual key identifier
-    WORD idc; // IDC for posting message
+    char           key; // Virtual key identifier
+    unsigned short idc; // IDC for posting message
 } key2code_t;
 
 typedef struct {
-    WORD     idc;  // IDC for posting message
-    CHAR     key;  // Virtual key identifier
-    BYTE     mask; // enable/disable into the various modes.
-    int      col;  // color used for drawing the text
+    unsigned short idc;  // IDC for posting message
+    char           key;  // Virtual key identifier
+    unsigned char  mask; // enable/disable into the various modes.
+    int            col;  // color used for drawing the text
 } key3code_t;
 
 #define CTRL_FLAG   0x100
@@ -131,34 +115,34 @@ static const key3code_t key2code[] = {
     { IDC_BUTTON_MOD,      '%',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
     { IDC_BUTTON_PERCENT,  '%',     MAKE_BITMASK5(  1,  0,  0,  0,  1,  0,  0), CALC_CLR_BLUE, },
     /*----------------------------------------------------------------------*/
-    { IDC_BUTTON_DAT,  VK_INSERT,   MAKE_BITMASK5(  0,  1,  0,  1,  1,  1,  1), CALC_CLR_BLUE, },
-    { IDC_BUTTON_EQU,  VK_RETURN,   MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
-    { IDC_BUTTON_CANC, VK_ESCAPE,   MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
-    { IDC_BUTTON_CE,   VK_DELETE,   MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
-    { IDC_BUTTON_BACK, VK_BACK,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
-    { IDC_RADIO_HEX,   VK_F5,       MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
-    { IDC_RADIO_DEC,   VK_F6,       MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
-    { IDC_RADIO_OCT,   VK_F7,       MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
-    { IDC_RADIO_BIN,   VK_F8,       MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
-    { IDC_BUTTON_SIGN, VK_F9,       MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_BLUE, },
+    { IDC_BUTTON_DAT,  CORE_KEY_INSERT, MAKE_BITMASK5(  0,  1,  0,  1,  1,  1,  1), CALC_CLR_BLUE, },
+    { IDC_BUTTON_EQU,  CORE_KEY_RETURN, MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
+    { IDC_BUTTON_CANC, CORE_KEY_ESCAPE, MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
+    { IDC_BUTTON_CE,   CORE_KEY_DELETE, MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
+    { IDC_BUTTON_BACK, CORE_KEY_BACK,   MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_RED,  },
+    { IDC_RADIO_HEX,   CORE_KEY_F5,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
+    { IDC_RADIO_DEC,   CORE_KEY_F6,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
+    { IDC_RADIO_OCT,   CORE_KEY_F7,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
+    { IDC_RADIO_BIN,   CORE_KEY_F8,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), -1,            },
+    { IDC_BUTTON_SIGN, CORE_KEY_F9,     MAKE_BITMASK5(  0,  0,  0,  1,  1,  1,  1), CALC_CLR_BLUE, },
 };
 
 static const key2code_t key2code_base16[] = {
-    { VK_F2,       IDC_RADIO_DWORD, },
-    { VK_F3,       IDC_RADIO_WORD, },
-    { VK_F4,       IDC_RADIO_BYTE, },
-    { VK_F12,      IDC_RADIO_QWORD, },
+    { CORE_KEY_F2,   IDC_RADIO_DWORD, },
+    { CORE_KEY_F3,   IDC_RADIO_WORD, },
+    { CORE_KEY_F4,   IDC_RADIO_BYTE, },
+    { CORE_KEY_F12,  IDC_RADIO_QWORD, },
 };
 
 static const key2code_t key2code_base10[] = {
-    { VK_F2,       IDC_RADIO_DEG, },
-    { VK_F3,       IDC_RADIO_RAD, },
-    { VK_F4,       IDC_RADIO_GRAD, },
+    { CORE_KEY_F2,   IDC_RADIO_DEG, },
+    { CORE_KEY_F3,   IDC_RADIO_RAD, },
+    { CORE_KEY_F4,   IDC_RADIO_GRAD, },
 };
 
-static const WORD operator_codes[] = {
+static const unsigned short operator_codes[] = {
     /* CONTROL-ID       operator */
-    (WORD)IDC_STATIC,   // RPN_OPERATOR_PARENT
+    (unsigned short)IDC_STATIC,   // RPN_OPERATOR_PARENT
     IDC_BUTTON_PERCENT, // RPN_OPERATOR_PERCENT
     IDC_BUTTON_EQU,     // RPN_OPERATOR_EQUAL
     IDC_BUTTON_OR,      // RPN_OPERATOR_OR
@@ -178,13 +162,13 @@ static const WORD operator_codes[] = {
 typedef void (*rpn_callback1)(calc_number_t *);
 
 typedef struct {
-    WORD            idc;
-    BYTE            range;
-    BYTE            check_nan;
-    rpn_callback1   direct;
-    rpn_callback1   inverse;
-    rpn_callback1   hyperb;
-    rpn_callback1   inv_hyp;
+    unsigned short idc;
+    unsigned char  range;
+    unsigned char  check_nan;
+    rpn_callback1  direct;
+    rpn_callback1  inverse;
+    rpn_callback1  hyperb;
+    rpn_callback1  inv_hyp;
 } function_table_t;
 
 static void run_fe(calc_number_t *number);
@@ -225,8 +209,8 @@ static const function_table_t function_table[] = {
 };
 
 typedef struct {
-    WORD   idc;
-    WORD   mask;
+    unsigned short idc;
+    unsigned short mask;
 } radio_config_t;
 
 static const radio_config_t radio_setup[] = {

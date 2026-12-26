@@ -1,12 +1,19 @@
 // The original ReactOS engine (double / int64). Used only by the tests: with it the button logic
 // is compared with recordings of the original, and the new engine is compared with this one.
 #pragma once
+#include <cfloat>
+#include <climits>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 extern "C" {
 #include "calc.h"
 }
 enum { DEC_INPUT_LIMIT = 0 };                       // the original is limited only by the buffer
 
-static inline bool num_is_finite(const calc_number_t *n) { return isfinite(n->f); }
+static inline bool num_is_finite(const calc_number_t *n) { return std::isfinite(n->f); }
 
 static inline void num_change_base(calc_number_t *n, DWORD from, DWORD to)
 {
