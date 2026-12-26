@@ -30,6 +30,7 @@ int dx(int v) { return int(std::lround(v * SCALE * 6 / 4.0)); }
 int dy(int v) { return int(std::lround(v * SCALE * 13 / 8.0)); }
 // The display is taller than in ReactOS: everything below is shifted down
 const int DISPLAY_EXTRA = 15;
+const int HISTORY_WIDTH = 220;
 
 calc32::Role role(int rgb)
 {
@@ -133,11 +134,26 @@ int scaleFromKey(const std::string &key)
     return 0;
 }
 
-Page mainPage(int layout, bool russian)
+// The history: to the right of everything else, which stays where it was
+static void addHistory(Page &p, bool russian)
+{
+    const auto display = std::find_if(p.controls.begin(), p.controls.end(), [](const Control &c) { return c.kind == Kind::Display; });
+    int bottom = 0, height = 0;                                     // of the lowest button, to end on the same line
+    for (const Control &c : p.controls)
+        if (c.kind == Kind::Button && c.rect.y + c.rect.h > bottom) { bottom = c.rect.y + c.rect.h; height = c.rect.h; }
+    const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, gap = dy(3), clear = 100;
+    p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - height - gap - y }, Role::Plain, {} });
+    p.controls.push_back({ IDC_BUTTON_CLEAR_HISTORY, Kind::Button, russian ? "Очистить" : "Clear",
+                           { x + w - clear, bottom - height, clear, height }, Role::Plain, {} });
+    p.width += HISTORY_WIDTH;
+}
+
+Page mainPage(int layout, bool russian, bool history)
 {
     Page p = page(lang(russian).layout[layout], "Calc32", russian);
     p.height += DISPLAY_EXTRA;
     for (Control &c : p.controls) (c.kind == Kind::Display ? c.rect.h : c.rect.y) += DISPLAY_EXTRA;
+    if (history) addHistory(p, russian);
     return p;
 }
 
@@ -165,7 +181,8 @@ std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
     // Not in View: that menu is almost as tall as the window. Wayland moves a menu that does not fit on the screen,
     // and Qt then loses the mouse
     bar.insert(bar.end() - 1, { 0, russian ? "П&араметры" : "&Options", false, false,
-                                { themeMenu(russian), languageMenu(russian), scaleMenu(russian) } });
+                                { themeMenu(russian), languageMenu(russian), scaleMenu(russian),
+                                  separator(), item(IDM_HISTORY, russian ? "&Журнал\tCtrl+H" : "&History\tCtrl+H") } });
     return bar;
 }
 

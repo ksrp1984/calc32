@@ -71,7 +71,8 @@ if(BUILD_GUI)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 add_library(calcui STATIC frontends/qt/mainwindow.cpp frontends/qt/mainwindow.h
-    frontends/qt/system.cpp frontends/qt/system.h frontends/qt/theme.cpp frontends/qt/theme.h)
+    frontends/qt/system.cpp frontends/qt/system.h frontends/qt/theme.cpp frontends/qt/theme.h
+    frontends/qt/history.cpp frontends/qt/history.h)
 target_include_directories(calcui PUBLIC frontends/qt)
 target_link_libraries(calcui PUBLIC calcapp Qt${QT_VERSION_MAJOR}::Widgets)
 

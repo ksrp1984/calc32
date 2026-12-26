@@ -11,6 +11,8 @@
 #include "tables.inc"
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <string>
 #include <vector>
 
 calc_t calc;
@@ -24,6 +26,44 @@ static char paren_text[16];
 static char error_text[64] = "Error";
 
 static void core_command(int idc);
+static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int base);
+
+/* ---------- history: what was calculated, as text ----------
+ *
+ * Every value carries the text it came from; the calculation itself does not depend on it.
+ */
+struct expr_t {
+    std::string text;
+    int  prec    = ATOM;                /* of the last operator in the text */
+    bool number  = false;               /* a plain number, nothing was calculated yet */
+    bool grouped = false;               /* the user put it in parentheses (they are not in the text) */
+    enum { ATOM = 9, MAX_LENGTH = 1000 };
+};
+static expr_t shown;                    /* where the number on the display comes from; empty: it is a plain number */
+
+struct log_entry_t {
+    std::string   expression, result;
+    calc_number_t number;
+    unsigned int  base;
+};
+static std::deque<log_entry_t> history; /* the newest first */
+enum { MAX_HISTORY = 100 };
+
+static std::string number_text(const char *number);
+
+static expr_t shown_expression(void)
+{
+    if (!shown.text.empty()) return shown;
+    expr_t e;
+    e.text = number_text(calc.buffer);
+    e.number = true;
+    return e;
+}
+
+static std::string in_parentheses(const expr_t &e, bool needed)
+{
+    return e.grouped || needed ? "(" + e.text + ")" : e.text;
+}
 
 /* ---------- pending operations, as in the Windows XP calculator ----------
  *
@@ -32,12 +72,16 @@ static void core_command(int idc);
  * Here the last command is remembered instead. The original code (shared/engine/rpn.cpp) is still used
  * when calc_fixes = 0. Unlike XP, standard mode has operator precedence and "x * y % =" is not squared.
  */
-static std::vector<calc_node_t> pending;
+struct pending_t : calc_node_t {
+    expr_t source;                      /* the text of the left operand */
+};
+static std::vector<pending_t> pending;
 static int           op_pressed;        /* the last command was a binary operator */
 static calc_number_t left_value;        /* what a percentage is taken of */
 static calc_number_t repeat_value;      /* 5 + 3 = = : the operand and the operator to repeat */
 static unsigned int  repeat_base;
 static unsigned int  repeat_op;
+static expr_t        repeat_source;
 
 static int precedence(unsigned int op)
 {
@@ -49,6 +93,48 @@ static int precedence(unsigned int op)
     case RPN_OPERATOR_PARENT:                      return 0;
     default:                                       return 4;    /* * / Mod Lsh Rsh */
     }
+}
+
+static std::string value_text(const calc_node_t &value)
+{
+    char buffer[MAX_CALC_SIZE];
+    calc_number_t number = value.number;
+    prepare_rpn_result(&number, buffer, sizeof(buffer), value.base);
+    return number_text(buffer);
+}
+
+static void join(expr_t *right, const expr_t &left, unsigned int op, const calc_node_t &value)
+{
+    static const char *const signs[] = {        /* in the order of RPN_OPERATOR_* */
+        "", "", "", "Or", "Xor", "And", "Lsh", "Rsh", "+", "-", "*", "/", "Mod", "^", "yroot"
+    };
+    const int  prec = precedence(op);
+    const bool minus_left = left.number && left.text[0] == '-' && prec == 5, minus_right = right->number && right->text[0] == '-';
+    expr_t e;
+    e.text = in_parentheses(left, left.prec < prec || minus_left) + " " + signs[op] + " "
+           + in_parentheses(*right, right->prec <= prec || minus_right);
+    e.prec = prec;
+    if (e.text.size() > expr_t::MAX_LENGTH) {   /* a very long chain: go on with its value */
+        e.text = value_text(value);
+        e.prec = expr_t::ATOM;
+    }
+    *right = e;
+}
+
+/* The base has changed: the operands entered before are marked with the old one */
+static void mark_base(void)
+{
+    const char *const name = calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]"
+                           : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]";
+    auto mark = [name](expr_t &e) {
+        if (e.text.empty() || (e.prec == expr_t::ATOM && e.text.back() == ']')) return;
+        e.text = in_parentheses(e, e.prec < expr_t::ATOM) + name;
+        e.prec = expr_t::ATOM;
+        e.number = e.grouped = false;
+    };
+    for (pending_t &p : pending) mark(p.source);
+    mark(repeat_source);
+    shown = expr_t();
 }
 
 static void pending_clear(void)
@@ -63,36 +149,73 @@ static void pending_clear(void)
 static int pending_parens(void)
 {
     int n = 0;
-    for (const calc_node_t &p : pending) n += p.operation == RPN_OPERATOR_PARENT;
+    for (const pending_t &p : pending) n += p.operation == RPN_OPERATOR_PARENT;
     return n;
 }
 
 /* Runs the pending operations of at least this precedence, up to the nearest "(" */
-static void pending_run(calc_node_t *x, int min_prec)
+static void pending_run(pending_t *x, int min_prec)
 {
     while (!pending.empty() && pending.back().operation != RPN_OPERATOR_PARENT
            && precedence(pending.back().operation) >= min_prec) {
-        calc_node_t left = pending.back();
+        pending_t left = pending.back();
         pending.pop_back();
         rpn_copy(&repeat_value, &x->number);
         repeat_base = x->base;
         repeat_op = left.operation;
+        repeat_source = x->source;
+        if (!x->source.text.empty() && x->source.text.back() == '%') {      /* 55 - 19 % = = takes away 10.45 again, not 19% */
+            repeat_source = expr_t();
+            repeat_source.text = value_text(*x);
+            repeat_source.number = true;
+        }
         run_operator(x, &left, x, left.operation);
         if (calc.is_nan) { pending_clear(); return; }
+        join(&x->source, left.source, left.operation, *x);
     }
 }
 
-static calc_node_t current_node(void)
+static pending_t current_node(void)
 {
-    calc_node_t x;
+    pending_t x;
     rpn_copy(&x.number, &calc.code);
     x.base = calc.base;
+    x.source = shown_expression();
     return x;
+}
+
+static void group(expr_t *e)
+{
+    if (!e->number) e->grouped = true;
+}
+
+static void add_to_history(const pending_t &x)
+{
+    if (x.source.number) return;                            /* "5 =" */
+    char buffer[MAX_CALC_SIZE];
+    log_entry_t entry;
+    entry.number = x.number;
+    entry.base = calc.base;
+    prepare_rpn_result(&entry.number, buffer, sizeof(buffer), calc.base);
+    if (calc.is_nan) return;
+    entry.expression = in_parentheses(x.source, false);
+    entry.result = number_text(buffer);
+    history.push_front(entry);
+    if (history.size() > MAX_HISTORY) history.pop_back();
+}
+
+static void percent_text(expr_t *e)
+{
+    const bool minus = e->number && e->text[0] == '-';
+    e->text = in_parentheses(*e, e->prec < expr_t::ATOM || minus) + "%";
+    e->prec = expr_t::ATOM;
+    e->number = e->grouped = false;
 }
 
 static void pending_percent(void)
 {
-    calc_node_t x = current_node(), left, hundred;
+    pending_t   x = current_node();
+    calc_node_t left, hundred;
     const unsigned int op = !pending.empty() ? pending.back().operation : (unsigned int)RPN_OPERATOR_PARENT;
 
     hundred.base = left.base = calc.base;
@@ -100,6 +223,7 @@ static void pending_percent(void)
     if (op == RPN_OPERATOR_MULT || op == RPN_OPERATOR_DIV) {
         /* 200 * 10 % is 20 at once. XP shows 20 too, but its "=" then gives 200 * 20 */
         run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
+        percent_text(&x.source);
         if (!calc.is_nan) pending_run(&x, precedence(op));
         repeat_op = 0;                                      /* 200 * 10 % = stays 20 */
     } else {
@@ -107,14 +231,17 @@ static void pending_percent(void)
         rpn_copy(&left.number, op != RPN_OPERATOR_PARENT ? &pending.back().number : &left_value);
         run_operator(&x, &left, &x, RPN_OPERATOR_MULT);
         if (!calc.is_nan) run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
+        if (op != RPN_OPERATOR_PARENT) percent_text(&x.source);
+        else                           x.source = expr_t();     /* of the last result: only the number is shown */
     }
     rpn_copy(&calc.code, &x.number);
+    shown = x.source;
     if (calc.is_nan) pending_clear();
 }
 
 static void pending_equal(void)
 {
-    calc_node_t x = current_node();
+    pending_t x = current_node();
 
     if (pending.empty()) {
         if (repeat_op) {
@@ -122,6 +249,9 @@ static void pending_equal(void)
             rpn_copy(&b.number, &repeat_value);
             b.base = repeat_base;
             run_operator(&x, &x, &b, repeat_op);
+            expr_t e = repeat_source;
+            if (!calc.is_nan) join(&e, x.source, repeat_op, x);
+            x.source = e;
         }
     } else {
         while (!pending.empty() && !calc.is_nan) {
@@ -129,17 +259,20 @@ static void pending_equal(void)
             if (!pending.empty()) {                         /* "=" closes the parentheses */
                 pending.pop_back();
                 repeat_op = 0;
+                if (!pending.empty()) group(&x.source);
             }
         }
     }
     if (calc.is_nan) pending_clear();
+    else             add_to_history(x);
+    shown = expr_t();
     rpn_copy(&calc.code, &x.number);
     rpn_copy(&left_value, &x.number);
 }
 
 static void pending_operator(unsigned int op)
 {
-    calc_node_t x = current_node();
+    pending_t x = current_node();
 
     if (op_pressed && !pending.empty()) {                   /* 5 + * 3: the operator is replaced */
         x = pending.back();
@@ -149,12 +282,13 @@ static void pending_operator(unsigned int op)
     if (calc.is_nan) return;
     x.operation = op;
     pending.push_back(x);
+    shown = expr_t();
     rpn_copy(&calc.code, &x.number);
 }
 
 static void pending_open(void)
 {
-    calc_node_t p;
+    pending_t p;
     p.operation = RPN_OPERATOR_PARENT;
     p.base = calc.base;
     pending.push_back(p);
@@ -162,24 +296,27 @@ static void pending_open(void)
 
 static void pending_close(void)
 {
-    calc_node_t x = current_node();
+    pending_t x = current_node();
     if (!pending_parens()) return;
     pending_run(&x, 1);
     if (calc.is_nan) return;
     pending.pop_back();
     repeat_op = 0;                                          /* "=" must not repeat what was in the parentheses */
+    group(&x.source);
+    shown = x.source.number ? expr_t() : x.source;
     rpn_copy(&calc.code, &x.number);
 }
 
 /* ---------- display ---------- */
 
-static void update_lcd_display(void)
+/* out: at least sizeof(lcd) */
+static void format_number(const char *number, char *out)
 {
     char tmp[MAX_CALC_SIZE * 2 + 2];
-    char *out = lcd, *p, *dot;
+    char *p, *dot;
     int  sep, group, left;
 
-    snprintf(tmp, sizeof(tmp), "%s", calc.buffer[0] ? calc.buffer : "0");
+    snprintf(tmp, sizeof(tmp), "%s", number[0] ? number : "0");
     if (calc.base == IDC_RADIO_DEC && !calc.is_nan && !strchr(tmp, '.'))
         strcat(tmp, ".");
 
@@ -199,6 +336,19 @@ static void update_lcd_display(void)
             out += sprintf(out, "%s", calc.base == IDC_RADIO_DEC ? calc.sThousand : " ");
     }
     *out = '\0';
+}
+
+static void update_lcd_display(void) { format_number(calc.buffer, lcd); }
+
+/* As on the display, without a separator that no digit follows: 5 instead of 5. and 5e+3 instead of 5.e+3 */
+static std::string number_text(const char *number)
+{
+    char out[sizeof(lcd)];
+    format_number(number, out);
+    std::string text = out;
+    const size_t n = strlen(calc.sDecimal), dot = calc.base == IDC_RADIO_DEC && n ? text.find(calc.sDecimal) : std::string::npos;
+    if (dot != std::string::npos && (dot + n == text.size() || text[dot + n] == 'e')) text.erase(dot, n);
+    return text;
 }
 
 static void update_parent_display(void)
@@ -299,6 +449,10 @@ static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int b
         return;
     }
     prepare_rpn_result_2(rpn, buffer, size, base);
+    if (calc_fixes && calc.is_nan) {                        /* too large for Hex, Oct, Bin */
+        rpn_zero(&calc.code);
+        snprintf(buffer, size, "%s", error_text);
+    }
 }
 
 static void set_rpn_result(calc_number_t *rpn)
@@ -463,6 +617,27 @@ void core_stat_load(int n)
     calc.is_nan = false;
     cut_to_size();
     op_pressed = 0;
+    shown = expr_t();
+    display_rpn_result(&calc.code);
+}
+
+/* ---------- history ---------- */
+
+int         core_history_count(void)           { return (int)history.size(); }
+const char *core_history_expression(int n)     { return history[n].expression.c_str(); }
+const char *core_history_result(int n)         { return history[n].result.c_str(); }
+int         core_history_base(int n)           { return (int)history[n].base; }
+void        core_history_clear(void)           { history.clear(); }
+
+void core_history_load(int n)
+{
+    if (n < 0 || n >= core_history_count()) return;
+    if (calc.is_nan) core_command(IDC_BUTTON_CANC);
+    rpn_copy(&calc.code, &history[n].number);
+    if (history[n].base != calc.base) num_change_base(&calc.code, history[n].base, calc.base);
+    cut_to_size();
+    op_pressed = 0;
+    shown = expr_t();
     display_rpn_result(&calc.code);
 }
 
@@ -503,6 +678,7 @@ static const char *sequence_step(const char *ptr)
         calc.ptr = calc.buffer + strlen(calc.buffer);
         if (calc_fixes) {
             rpn_copy(&calc.code, &formula_arg);
+            shown = expr_t();
             function_result = 1;
             op_pressed = 0;
         }
@@ -553,6 +729,7 @@ void core_convert(int category, int from, int to)
     run_formula(conv_table[category].items[from].formula_from);
     if (!calc.is_nan)
         run_formula(conv_table[category].items[to].formula_to);
+    shown = expr_t();                   /* not the formula */
 }
 
 /* ---------- commands ---------- */
@@ -603,6 +780,49 @@ static void run_binary(int idc)
         display_rpn_result(&calc.code);
 }
 
+/* The text of a function; its operand is the text of the number on the display */
+static void function_text(int idc, int modifiers)
+{
+    static const struct { int idc; const char *name[4]; } names[] = {      /* direct, Inv, Hyp, Inv Hyp */
+        { IDC_BUTTON_SIN,  { "sin",  "asin",  "sinh", "asinh" } },
+        { IDC_BUTTON_COS,  { "cos",  "acos",  "cosh", "acosh" } },
+        { IDC_BUTTON_TAN,  { "tan",  "atan",  "tanh", "atanh" } },
+        { IDC_BUTTON_INT,  { "int",  "frac" } },
+        { IDC_BUTTON_RX,   { "1/" } },
+        { IDC_BUTTON_NOT,  { "not" } },
+        { IDC_BUTTON_Xe2,  { "sqr",  "sqrt" } },
+        { IDC_BUTTON_Xe3,  { "cube", "cbrt" } },
+        { IDC_BUTTON_SQRT, { "sqrt" } },
+        { IDC_BUTTON_LN,   { "ln",   "e^" } },
+        { IDC_BUTTON_LOG,  { "log",  "10^" } },
+        { IDC_BUTTON_NF,   { "fact" } },
+        { IDC_BUTTON_DMS,  { "dms",  "degrees" } },
+    };
+    expr_t e = shown_expression();
+    switch (idc) {
+    case IDC_BUTTON_FE: case IDC_BUTTON_DAT: case IDC_BUTTON_MP:            /* the number stays the same */
+    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:                      /* done by pending_close */
+        return;
+    case IDC_BUTTON_MS:
+        if (modifiers & MODIFIER_INV) shown = expr_t();                     /* exchanged with the memory */
+        return;
+    case IDC_BUTTON_PI:
+        shown = expr_t();
+        shown.text = modifiers & MODIFIER_INV ? "2\xCF\x80" : "\xCF\x80";
+        return;
+    }
+    shown = expr_t();
+    for (const auto &n : names)
+        if (n.idc == idc) {
+            shown.text = n.name[modifiers];
+            const bool angle = (idc == IDC_BUTTON_SIN || idc == IDC_BUTTON_COS || idc == IDC_BUTTON_TAN) && !(modifiers & MODIFIER_HYP);
+            if (angle && calc.degr == IDC_RADIO_RAD)  shown.text += " rad";
+            if (angle && calc.degr == IDC_RADIO_GRAD) shown.text += " grad";
+            shown.text += "(" + e.text + ")";
+            if (shown.text.size() > expr_t::MAX_LENGTH) shown = expr_t();
+        }
+}
+
 static void run_function(int idc)
 {
     const function_table_t *f = NULL;
@@ -624,9 +844,11 @@ static void run_function(int idc)
     if (cb == NULL) return;
 
     convert_text2number(&calc.code);
+    if (calc_fixes) function_text(idc, get_modifiers() & f->range);
     cb(&calc.code);
     cut_to_size();
     set_rpn_result(&calc.code);
+    if (calc.is_nan) shown = expr_t();
     if (f->range & NO_CHAIN)     calc.ptr = calc.buffer;
     else                         function_result = 1;
     if (f->range & MODIFIER_INV) flag_inv = 0;
@@ -700,6 +922,7 @@ static void core_command(int idc)
 
     function_result = 0;
     strcpy(old_text, calc.buffer);
+    const expr_t old_shown = shown;
     switch (idc) {
     /* these do not touch the number: the next operator still replaces the previous one */
     case IDC_CHECK_INV: case IDC_CHECK_HYP: case IDC_BUTTON_FE: case IDC_BUTTON_BACK:
@@ -725,6 +948,7 @@ static void core_command(int idc)
         calc_number_t tmp;
         if (calc_fixes && calc.is_nan) { run_function(IDC_BUTTON_CANC); break; }    /* the same as C after an error */
         rpn_zero(&tmp);
+        shown = expr_t();
         display_rpn_result(&tmp);
         break;
     }
@@ -733,6 +957,7 @@ static void core_command(int idc)
         if ((int)calc.base != idc) {
             convert_text2number(&calc.code);
             convert_real_integer(idc);
+            mark_base();
             calc.base = idc;
             display_rpn_result(&calc.code);
         }
@@ -755,6 +980,7 @@ static void core_command(int idc)
     case IDC_BUTTON_A: case IDC_BUTTON_B: case IDC_BUTTON_C:
     case IDC_BUTTON_D: case IDC_BUTTON_E: case IDC_BUTTON_F:
         if (calc.is_nan) break;
+        shown = expr_t();
         /* 9 sqrt 5: a new number, not "35" as in the original */
         if (calc_fixes && after_function) {
             calc.ptr = calc.buffer;
@@ -784,6 +1010,7 @@ static void core_command(int idc)
             memory_to_current_base();
             rpn_copy(&calc.code, &calc.memory.number);
             cut_to_size();
+            shown = expr_t();
             display_rpn_result(&calc.code);
         }
         break;
@@ -801,6 +1028,14 @@ static void core_command(int idc)
         run_function(idc);
         break;
     }
+    /* the number was edited: it is a new one, or the old one with another sign */
+    if (idc == IDC_BUTTON_BACK || idc == IDC_BUTTON_EXP || idc == IDC_BUTTON_SIGN
+        || idc == IDC_RADIO_QWORD || idc == IDC_RADIO_DWORD || idc == IDC_RADIO_WORD || idc == IDC_RADIO_BYTE)
+        if (strcmp(old_text, calc.buffer)) {
+            shown = expr_t();
+            if (idc == IDC_BUTTON_SIGN && !old_shown.text.empty()) shown.text = "negate(" + old_shown.text + ")";
+        }
+    if (calc.is_nan) shown = expr_t();
     /* the command left the display alone (Rad, MC, repeated =): it still shows a result */
     if (after_function && calc.ptr == old_ptr && !strcmp(old_text, calc.buffer))
         function_result = 1;
@@ -929,6 +1164,8 @@ void core_set_layout(int layout)
     flag_inv = flag_hyp = 0;
     calc.layout = layout;
     rpn_zero(&calc.code);
+    if (calc.base != IDC_RADIO_DEC) mark_base();
+    shown = expr_t();
     calc.sci_out = false;
     calc.base = IDC_RADIO_DEC;
     calc.size = IDC_RADIO_QWORD;
@@ -945,6 +1182,7 @@ void core_reset(void)
     flush_postfix();
     pending_clear();
     core_stat_clear();
+    core_history_clear();
     memcpy(dec, calc.sDecimal, 8);
     memcpy(tho, calc.sThousand, 8);
     calc = calc_t();

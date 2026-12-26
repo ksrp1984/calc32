@@ -18,7 +18,7 @@ struct Menu {
     std::vector<Menu> items;                    // not empty: a submenu
 };
 
-enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List };
+enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List, History };
 enum class Role { Plain, Red, Blue, Purple };   // colour of a button label; the theme picks the shade
 struct Rect { int x, y, w, h; };
 
@@ -40,7 +40,7 @@ struct Page {
 struct ItemState {                              // of a control or a menu item
     bool enabled = true, visible = true, checked = false;
     std::string text;
-    std::vector<std::string> list;              // Combo, List
+    std::vector<std::string> list;              // Combo, List; History: "expression\nresult", the first is small, the second large
     int current = -1;                           // Combo: the chosen line
 };
 using State = std::map<int, ItemState>;         // a menu item uses only enabled and checked
@@ -63,7 +63,7 @@ public:
     virtual ~Events() = default;
     virtual void command(int id) = 0;           // a button or a menu item, also a standard copy or paste shortcut
     virtual bool key(const KeyPress &press) = 0;        // false: the calculator does not use this key
-    virtual void choose(int combo, int index) = 0;      // the user picked a line of a Combo
+    virtual void choose(int list, int index) = 0;       // the user picked a line of a Combo or double-clicked one of History
     virtual void menuOpening() = 0;             // before a menu is shown
     virtual void closed(Form form) = 0;         // the user closed the window
 };

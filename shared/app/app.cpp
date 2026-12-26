@@ -32,6 +32,7 @@ void App::start()
     const std::string layout = m_settings.value("layout"), grouping = m_settings.value("UseSep");
     core_set_layout(layout.empty() ? int(LAYOUT_STANDARD) : std::min(std::max(std::atoi(layout.c_str()), 0), 2));
     core_set_grouping(!grouping.empty() && grouping != "false" && grouping != "0");
+    m_history = m_settings.value("history") == "true";
     m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
     m_theme = themeFromKey(m_settings.value("theme"));
     m_window.setTheme(themes[m_theme]);
@@ -99,10 +100,17 @@ void App::setScale(int scale)
         m_window.restart();
 }
 
+void App::showHistory(bool show)
+{
+    m_history = show;
+    m_settings.setValue("history", show ? "true" : "false");
+    buildPage();
+}
+
 // Creates the controls of the current mode; does not touch the calculation
 void App::buildPage()
 {
-    m_page = mainPage(core_layout(), m_russian);
+    m_page = mainPage(core_layout(), m_russian, m_history);
     m_window.buildForm(Form::Main, m_page);
     m_decimalMenu = core_checked(IDC_RADIO_DEC);
     m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, m_russian));
@@ -116,6 +124,17 @@ void App::refresh()
     const bool decimal = core_checked(IDC_RADIO_DEC);
     if (decimal != m_decimalMenu) m_window.buildMenu(menuBar(core_layout(), m_decimalMenu = decimal, m_russian));
     m_window.showState(state());
+}
+
+static std::vector<std::string> historyLines()
+{
+    std::vector<std::string> lines;
+    for (int i = 0; i < core_history_count(); i++) {
+        const int base = core_history_base(i);
+        const std::string name = base == IDC_RADIO_HEX ? "Hex: " : base == IDC_RADIO_OCT ? "Oct: " : base == IDC_RADIO_BIN ? "Bin: " : "";
+        lines.push_back(name + core_history_expression(i) + " =\n" + core_history_result(i));
+    }
+    return lines;
 }
 
 State App::state() const
@@ -134,6 +153,11 @@ State App::state() const
     setText(IDC_TEXT_PARENT, core_paren());
     setText(IDC_TEXT_MEMORY, core_memory());
     setText(IDC_BUTTON_DOT,  m_system.decimal);
+    if (m_history) {
+        s[IDC_LIST_HISTORY].enabled = s[IDC_LIST_HISTORY].visible = s[IDC_BUTTON_CLEAR_HISTORY].visible = true;
+        s[IDC_BUTTON_CLEAR_HISTORY].enabled = core_history_count() > 0;
+        s[IDC_LIST_HISTORY].list = historyLines();
+    }
     for (int i = 0; i < Units::Count; i++)
         if (has(combos[i])) { s[combos[i]].list = m_units.list(i).names; s[combos[i]].current = m_units.list(i).current; }
 
@@ -143,6 +167,7 @@ State App::state() const
     s[IDM_VIEW_SCIENTIFIC].checked = core_layout() == LAYOUT_SCIENTIFIC;
     s[IDM_VIEW_CONVERSION].checked = core_layout() == LAYOUT_CONVERSION;
     s[IDM_VIEW_GROUP].checked      = core_grouping();
+    s[IDM_HISTORY].checked         = m_history;
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
     for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
@@ -185,6 +210,8 @@ void App::command(int id)
     case IDM_VIEW_SCIENTIFIC: setLayout(LAYOUT_SCIENTIFIC); return;
     case IDM_VIEW_CONVERSION: setLayout(LAYOUT_CONVERSION); return;
     case IDM_VIEW_GROUP:      core_set_grouping(!core_grouping()); break;
+    case IDM_HISTORY:         showHistory(!m_history); return;
+    case IDC_BUTTON_CLEAR_HISTORY: core_history_clear(); break;
     case IDM_EDIT_COPY:       copy(); return;                       // keep the selection
     case IDM_EDIT_PASTE:      paste(); break;
     case IDM_HELP_ABOUT: {
@@ -209,6 +236,7 @@ void App::command(int id)
 bool App::key(const KeyPress &press)
 {
     const int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
+    if (press.ctrl && ch == 'H') { if (!press.repeat) command(IDM_HISTORY); return true; }
     const int id = core_key(press.ctrl ? 0 : ch, press.key, press.ctrl ? ch : 0,
         [](int idc, void *self) { return int(static_cast<const App *>(self)->has(idc)); }, this);
     if (!id) return false;
@@ -249,6 +277,7 @@ void App::paste()
 
 void App::choose(int combo, int index)
 {
+    if (combo == IDC_LIST_HISTORY) { core_history_load(index); refresh(); return; }
     const int n = int(std::find(combos, combos + Units::Count, combo) - combos);
     if (n == Units::Count || !has(combo)) return;
     m_units.choose(n, index);
