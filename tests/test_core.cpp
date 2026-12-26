@@ -181,6 +181,7 @@ static const struct { const char *keys, *expected; } errors[] = {
     { "hex 5 / 0 = ce", "0" },            { "hex 5 / 0 = ce A", "A" },          { "hex 5 ms 5 / 0 = mr", "Error" },
     { "1 / 0 = 5", "Error" },             { "1 / 0 = + 5 =", "Error" },         { "1 / 0 = neg", "Error" },
     { "1 / 0 = back", "Error" },          { "1 / 0 = pi", "Error" },            { "1 / 0 = x^2", "Error" },
+    { "53 n! hex", "Error" },             { "53 n! + = 5 hex =", "Error" },     // too large for 64 bits
     { "1 / 0 = 5 dec 7", "7." },          { "1 / 0 = hex 7", "7" },
 };
 
@@ -190,6 +191,71 @@ TEST_CASE("after an error")
     run(I, "1 / 0 =");
     core_paste("2+3=");                         // pasting begins with CE
     CHECK(std::string(core_display()) == "5.");
+}
+
+// The newest entry of the history, "expression = result"; test_logic calculates random ones again
+static const struct { int layout; const char *keys, *expected; int count; } entries[] = {
+    { S, "2 + 3 * 4 =", "2 + 3 * 4 = 14", 1 },              { I, "( 2 + 3 ) * 4 =", "(2 + 3) * 4 = 20", 1 },
+    { S, "5 + 3 = =", "8 + 3 = 11", 2 },                    { I, "( 2 + 3 ) = =", "(2 + 3) = 5", 1 },
+    { S, "200 + 10 % =", "200 + 10% = 220", 1 },            { S, "200 * 10 % =", "200 * 10% = 20", 1 },
+    { S, "55 - 19 % = =", "44.55 - 10.45 = 34.1", 2 },      { S, "5 + * 3 =", "5 * 3 = 15", 1 },
+    { I, "30 sin =", "sin(30) = 0.5", 1 },                  { I, "rad 0 sin =", "sin rad(0) = 0", 1 },
+    { I, "30 sin sin =", "sin(sin(30)) = 0.0087265354983739349648882139735844", 1 },
+    { S, "2 + 9 sqrt =", "2 + sqrt(9) = 5", 1 },            { I, "7 neg x^y 2 =", "(-7) ^ 2 = 49", 1 },
+    { S, "2 - 3 neg =", "2 - (-3) = 5", 1 },                { I, "30 sin neg =", "negate(sin(30)) = -0.5", 1 },
+    { I, "hex F F + 1 =", "FF + 1 = 100", 1 },              { I, "10 + hex A =", "10[dec] + A = 14", 1 },
+    { I, "1 + ( 2 + 3 =", "1 + (2 + 3) = 6", 1 },           { I, "2 * pi =", "2 * \xCF\x80 = 6.283185307179586476925286766559", 1 },
+    { I, "5 exp 3 + 1 =", "5e+3 + 1 = 5001", 1 },           { S, "2 + 3 ce 4 =", "2 + 4 = 6", 1 },
+    { S, "2 + 3 + * 4 =", "(2 + 3) * 4 = 20", 1 },         { S, "2 + 3 * 4 = =", "14 + 3 * 4 = 26", 2 },
+    { S, "9 sqrt ce + 1 =", "0 + 1 = 1", 1 },               { S, "2 ms 9 sqrt mr + 1 =", "2 + 1 = 3", 1 },
+    { S, "5 =", "", 0 },   { S, "1 / 0 =", "", 0 },         { S, "2 + 3", "", 0 },
+    { S, "2 + 3 = c", "2 + 3 = 5", 1 },                     { S, "2 + 3 = 1 / 0 =", "2 + 3 = 5", 1 },
+};
+
+TEST_CASE("history")
+{
+    for (const auto &e : entries) DYNAMIC_SECTION(e.keys) {
+        run(e.layout, e.keys);
+        CHECK(core_history_count() == e.count);
+        CHECK((core_history_count() ? std::string(core_history_expression(0)) + " = " + core_history_result(0) : "") == e.expected);
+    }
+}
+
+TEST_CASE("history: back to the display")
+{
+    run(I, "1 / 3 = 2 + 3 = hex F 0 + F =");
+    REQUIRE(core_history_count() == 3);
+    CHECK(core_history_base(0) == IDC_RADIO_HEX);
+    CHECK(core_history_base(1) == IDC_RADIO_DEC);
+    core_history_load(1);                                   // the newest is 0
+    CHECK(std::string(core_display()) == "5");
+    core_press(keyId("dec"));
+    core_history_load(0);
+    CHECK(std::string(core_display()) == "255.");           // FF
+    core_history_load(2);                                   // with all digits, not only those shown
+    for (const std::string &k : splitKeys("* 3 - 1 =")) core_press(keyId(k));
+    CHECK(std::string(core_display()) == "0.");
+    for (int n : { 99, 4, -1 }) {                           // there are none
+        core_press(keyId("8"));
+        core_history_load(n);
+        CHECK(std::string(core_display()) == "8.");
+        core_press(keyId("c"));
+    }
+
+    for (const std::string &k : splitKeys("c 10 +")) core_press(keyId(k));
+    core_history_load(2 + 1);                               // as the second operand; 1 / 3
+    core_press(keyId("="));
+    CHECK(std::string(core_display()) == "10.333333333333333333333333333333");
+    for (const std::string &k : splitKeys("5 + 1 / 0 =")) core_press(keyId(k));
+    CHECK(std::string(core_display()) == "Error");
+    core_history_load(0);                                   // brings back from an error, nothing is left of "5 +"
+    core_press(keyId("="));
+    CHECK(std::string(core_display()) == "10.333333333333333333333333333333");
+
+    for (int i = 0; i < 150; i++) for (const std::string &k : splitKeys("1 + 1 =")) core_press(keyId(k));
+    CHECK(core_history_count() == 100);
+    core_history_clear();
+    CHECK(core_history_count() == 0);
 }
 
 // Pasted characters go the same way as the keys

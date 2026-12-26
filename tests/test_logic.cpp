@@ -64,6 +64,12 @@ struct DecimalMode {
     }
     Value zero() const { return {}; }
     bool fits(const Value &, int) const { return true; }
+    Value read(const std::string &s) const
+    {
+        double v;
+        if (!toDouble(s, &v)) throw std::logic_error("not a number: " + s);
+        return Value::make(v, 0, s.size() < 16 && s.find_first_not_of("-0123456789") == std::string::npos);
+    }
     Value number(std::mt19937 &random, std::string &keys, const std::string &op) const
     {
         const int n = op == "x^y" ? 2 + int(random() % 2) : int(random() % 100);
@@ -153,6 +159,11 @@ struct IntegerMode {
         : setup(baseKey + " " + sizeKey), base(base), mask(bits == 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1) {}
 
     Value zero() const { return make(0); }
+    Value read(const std::string &s) const
+    {
+        if (s.empty() || s.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw std::logic_error("not a number: " + s);
+        return make(std::strtoull(s.c_str(), nullptr, base));
+    }
     // Is there room for one more digit?
     bool fits(const Value &v, int digit) const { return v.v <= (mask - uint64_t(digit)) / uint64_t(base); }
     Value make(uint64_t v) const { return { v & mask, false, base }; }
@@ -187,9 +198,66 @@ struct IntegerMode {
     }
 };
 
+// Calculates an expression from the history
+template <class Mode> class Reader {
+    using Value = typename Mode::Value;
+    const Mode       &m_mode;
+    const std::string m_text;
+    size_t            m_pos = 0;
+
+    bool take(const std::string &s)
+    {
+        if (m_text.compare(m_pos, s.size(), s) != 0) return false;
+        m_pos += s.size();
+        return true;
+    }
+    Value operand()
+    {
+        static const struct { const char *text, *key; } functions[] = {
+            { "sqrt(", "inv x^2" }, { "cbrt(", "inv x^3" }, { "sqr(", "x^2" }, { "cube(", "x^3" }, { "1/(", "1/x" },
+            { "negate(", "neg" }, { "ln(", "ln" }, { "log(", "log" }, { "sin(", "sin" }, { "cos(", "cos" }, { "int(", "int" }, { "not(", "not" } };
+        for (const auto &f : functions)
+            if (take(f.text)) { const Value v = level(0); close(); return m_mode.call(f.key, v); }
+        if (take("(")) { const Value v = level(0); close(); return v; }
+        const size_t end = std::min(m_text.find_first_of(" )%", m_pos), m_text.size());
+        const Value v = m_mode.read(m_text.substr(m_pos, end - m_pos));
+        m_pos = end;
+        return v;
+    }
+    void close() { if (!take(")")) throw std::logic_error("no ) in " + m_text); }
+    Value level(size_t n)
+    {
+        if (n == m_mode.operators.size()) return operand();
+        Value v = level(n + 1);
+        for (bool found = true; found;) {
+            found = false;
+            for (const std::string &op : m_mode.operators[n]) {
+                const std::string sign = op == "x^y" ? "^" : op == "inv lsh" ? "Rsh" : op;
+                std::string name = sign;
+                if (name.size() > 1 && name[0] >= 'a') name[0] = char(name[0] - 'a' + 'A');
+                if (!take(" " + name + " ")) continue;
+                Value x = level(n + 1);
+                if (take("%")) x = m_mode.apply("/", op == "+" || op == "-" ? m_mode.apply("*", v, x) : x, m_mode.read("100"));
+                v = m_mode.apply(op, v, x);
+                found = true;
+                break;
+            }
+        }
+        return v;
+    }
+public:
+    Reader(const Mode &mode, std::string text) : m_mode(mode), m_text(std::move(text)) {}
+    Value value()
+    {
+        const Value v = level(0);
+        if (m_pos != m_text.size()) throw std::logic_error("cannot read " + m_text.substr(m_pos) + " in " + m_text);
+        return v;
+    }
+};
+
 template <class Mode> class Session {
     using Value = typename Mode::Value;
-    struct Key { std::string keys; bool checked; Value shown; };
+    struct Key { std::string keys; bool checked; Value shown; bool calculated; };
 
     const Mode       &m_mode;
     std::mt19937     &m_random;
@@ -205,12 +273,12 @@ template <class Mode> class Session {
     bool chance(int n) { return m_random() % unsigned(n) == 0; }
     const std::string &any(const std::vector<std::string> &list) { return list[m_random() % list.size()]; }
 
-    void key(const std::string &keys) { m_keys.push_back({ keys, false, {} }); }
+    void key(const std::string &keys) { m_keys.push_back({ keys, false, {}, false }); }
     Value key(const std::string &keys, Value v)
     {
         if (v.failed) m_failed = true;
         v.failed = m_failed;                // an error stays until C
-        m_keys.push_back({ keys, true, v });
+        m_keys.push_back({ keys, true, v, false });
         return v;
     }
     // The calculator finds the error at the next key, which is when it runs the operation
@@ -300,11 +368,31 @@ template <class Mode> class Session {
         return result;
     }
 
+    // The history has the calculation, and it gives the same number when it is done again
+    bool recorded(const Key &k)
+    {
+        if (core_history_count() == 0) {
+            if (k.shown.failed || !k.calculated) return true;
+            m_log += "= -> not in the history";
+            return false;
+        }
+        const std::string text = core_history_expression(0), result = core_history_result(0);
+        s_read++;
+        bool same = !k.shown.failed && k.shown.shownAs(result);
+        try { same = same && Reader<Mode>(m_mode, text).value().shownAs(result); }
+        catch (const Unsure &) { s_read--; }
+        catch (const std::logic_error &e) { same = false; m_log += e.what(); }
+        if (!same) m_log += "= -> in the history: " + text + " = " + result;
+        return same;
+    }
+
     bool press()
     {
         for (const Key &k : m_keys) {
             m_log += k.keys + " ";
+            if (k.keys == "=") core_history_clear();
             for (const std::string &s : splitKeys(k.keys)) core_press(keyId(s));
+            if (k.keys == "=" && !recorded(k)) return false;
             if (k.checked && !k.shown.shownAs(core_display())) {
                 m_log += "-> " + std::string(core_display()) + ", not " + k.shown.text();
                 return false;
@@ -315,6 +403,7 @@ template <class Mode> class Session {
     }
 
 public:
+    static int s_read;                      // calculations read back from the history
     Session(const Mode &mode, std::mt19937 &random) : m_mode(mode), m_random(random) {}
     const std::string &log() const { return m_log; }
 
@@ -333,9 +422,11 @@ public:
                     while (m_keys.size() > 1 && m_keys.back().keys == ")") m_keys.pop_back();
                 for (int again = 0; again == 0 || chance(3); again++) {
                     // "5 + 3 =", then "7 =" gives 10
+                    const bool calculated = m_operated || !m_repeat.empty();
                     if (!m_repeat.empty() && !m_operated) v = apply(std::string(m_repeat), v, Value(m_repeated));
                     m_operated = false;
                     v = key("=", v);
+                    m_keys.back().calculated = calculated;
                 }
                 m_result = v;
             } catch (const Unsure &) {
@@ -368,6 +459,8 @@ public:
 
 }
 
+template <class Mode> int Session<Mode>::s_read = 0;
+
 template <class Mode> static void check(const Mode &mode, int layout, int sessions)
 {
     std::mt19937 random(1);
@@ -380,8 +473,11 @@ template <class Mode> static void check(const Mode &mode, int layout, int sessio
     }
     std::sort(wrong.begin(), wrong.end(), [](const auto &a, const auto &b) { return a.size() < b.size(); });
     for (size_t i = 0; i < wrong.size() && i < 10; i++) FAIL_CHECK(wrong[i]);       // the shortest are the clearest
+    CHECK(Session<Mode>::s_read > calculations / 2);
     CHECK(calculations > sessions * 5);         // the model must not give up too often
-    std::printf("  %d calculations in %d sessions, wrong sessions: %d\n", calculations, sessions, int(wrong.size()));
+    std::printf("  %d calculations in %d sessions, wrong sessions: %d, read from the history: %d\n",
+                calculations, sessions, int(wrong.size()), Session<Mode>::s_read);
+    Session<Mode>::s_read = 0;
 }
 
 TEST_CASE("standard mode")   { check(DecimalMode(false), LAYOUT_STANDARD, 1000); }

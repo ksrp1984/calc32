@@ -1,15 +1,11 @@
-**Fixes wrong results in versions 1.0.1 and 1.0.2. Please update.**
+**New: history of calculations.** `Options -> History` or Ctrl+H opens a panel on the right of the window.
 
-* `=` pressed after the outermost `)` repeated the last operation from inside the parentheses:
-  `(2 + 3) =` gave 8 instead of 5. The same with a function after `)`: `(2 + 3) sin =`, and with a second `=` when
-  the parenthesis was left open: `(2 + 3 = =`.
-  Expressions that go on after the parentheses, such as `(2 + 3) * 4 =`, were right.
-* Hex, Oct, Bin: `Not`, `x^2`, `x^3`, `n!` and `MR` did not cut the result to Dword, Word or Byte: `9 Not` in Dword gave
-  FFFFFFFFFFFFFFF6 instead of FFFFFFF6.
-* Hex, Oct, Bin: numbers from 8000000000000000 on were divided and shifted right as negative ones.
-* Hex, Oct, Bin: a shift by 64 or more left the number as it was: `1 Lsh 40 =` gave 1 instead of 0.
-* Hex, Oct, Bin: a digit that does not fit the chosen size is not accepted; in Byte it was possible to type 1FF.
-* After an error `CE` did nothing; now it works as `C`. `MR` no longer hides the error.
+* The expression is in small letters, the result below it in large ones; the newest is at the top.
+* A double click brings the result back to the display with all its digits.
+* The panel is closed by default, the choice is saved. The last 100 calculations are kept until the program is closed;
+  nothing is written to disk.
+
+Fixed: in Hex, Oct and Bin some results that need more than 64 bits were shown as 0 instead of an error.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 

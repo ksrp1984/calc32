@@ -34,6 +34,7 @@ class TestUi : public QObject
         settings.setValue("theme", calc32::themes[theme].key);
         settings.setValue("UseSep", "false");
         settings.setValue("scale", "100");
+        settings.setValue("history", "false");
         w = new MainWindow;
         app = new calc32::App(*w, clipboardQt, settings, qtSystem());
         app->start();
@@ -283,6 +284,51 @@ private slots:
             QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), QLatin1String(theme.key));
             QCOMPARE(lcd(), QStringLiteral("42,"));
             QCOMPARE(displayFont(), font);
+        }
+    }
+
+    // the window grows to the right, everything else stays; the keys go to the calculator, not to the list
+    void historyPanel()
+    {
+        for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
+            open(l, true, theme);
+            const QSize closed = w->size();
+            const QRect digit = w->control(IDC_BUTTON_7)->geometry();
+            QTest::keyClicks(w, QStringLiteral("12+30"));
+            QTest::keyClick(w, Qt::Key_Return);
+            QTest::keyClick(w, Qt::Key_H, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            QVERIFY(w->width() > closed.width());
+            QCOMPARE(w->height(), closed.height());
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit);
+            auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            QVERIFY(list && list->isVisible());
+            QCOMPARE(list->count(), 1);
+            QCOMPARE(list->item(0)->text(), QStringLiteral("12 + 30 =\n42"));
+
+            for (int i = 0; i < 8; i++) { QTest::keyClicks(w, QStringLiteral("1/3")); QTest::keyClick(w, Qt::Key_Return); }
+            QCOMPARE(list->count(), 9);
+            QCoreApplication::processEvents();                      // the list is laid out later
+            QVERIFY(list->verticalScrollBar()->maximum() > 0);
+            QCOMPARE(list->verticalScrollBar()->value(), 0);        // the newest is in sight
+            QVERIFY(list->visualItemRect(list->item(0)).height() > list->visualItemRect(list->item(8)).height());  // 32 digits take more than a line
+
+            list->scrollToBottom();
+            const QPoint last = list->visualItemRect(list->item(8)).center();
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, last);
+            QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, last);
+            QCOMPARE(lcd(), QStringLiteral("42,"));
+            QTest::keyClicks(w->focusWidget() ? w->focusWidget() : w, QStringLiteral("+1"));
+            QTest::keyClick(w, Qt::Key_Return);
+            QCOMPARE(lcd(), QStringLiteral("43,"));
+            QVERIFY(!list->hasFocus());
+
+            QTest::mouseClick(w->control(calc32::IDC_BUTTON_CLEAR_HISTORY), Qt::LeftButton);
+            QCOMPARE(list->count(), 0);
+            QTest::keyClick(w, Qt::Key_H, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            QCOMPARE(w->size(), closed);
+            QCOMPARE(lcd(), QStringLiteral("43,"));
         }
     }
 

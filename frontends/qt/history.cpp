@@ -1,0 +1,114 @@
+#include "history.h"
+#include <QtWidgets>
+
+namespace {
+const int MARGIN = 6, RESULT_FONT = 17, RESULT_FONT_MIN = 12, EXPRESSION_LINES = 3;      // pixels, lines
+
+class Delegate : public QStyledItemDelegate
+{
+    static QString expression(const QModelIndex &i) { return i.data().toString().section(QLatin1Char('\n'), 0, 0); }
+    static QString result(const QModelIndex &i)     { return i.data().toString().section(QLatin1Char('\n'), 1, 1); }
+
+    static QStringList wrap(const QString &text, const QFont &font, int width, int maxLines,
+                            QTextOption::WrapMode mode = QTextOption::WrapAtWordBoundaryOrAnywhere)
+    {
+        QStringList lines;
+        QTextLayout layout(text, font);
+        QTextOption option;
+        option.setWrapMode(mode);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+            line.setLineWidth(width);
+            if (lines.size() == maxLines - 1) {
+                lines << QFontMetrics(font).elidedText(text.mid(line.textStart()), Qt::ElideRight, width);
+                break;
+            }
+            lines << text.mid(line.textStart(), line.textLength()).trimmed();
+        }
+        layout.endLayout();
+        return lines;
+    }
+    // What to draw for one item, used for its height too
+    struct Lines {
+        QStringList expression, result;
+        QFont small, large;
+        int height() const
+        {
+            return 2 * MARGIN + int(expression.size()) * QFontMetrics(small).height() + int(result.size()) * QFontMetrics(large).height();
+        }
+    };
+    static Lines lines(const QStyleOptionViewItem &option, const QModelIndex &index)
+    {
+        const int width = textWidth(option.widget);
+        const QString text = result(index);
+        Lines l;
+        l.small = l.large = option.font;
+        l.expression = wrap(expression(index), l.small, width, EXPRESSION_LINES);           // the rest is in the tool tip
+        for (int px = RESULT_FONT; px >= RESULT_FONT_MIN; px--) {
+            l.large.setPixelSize(px);
+            if (QFontMetrics(l.large).horizontalAdvance(text) <= width) break;
+        }
+        l.result = wrap(text, l.large, width, 1000, QTextOption::WrapAnywhere);                                        // a number is never cut off
+        return l;
+    }
+
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return { textWidth(option.widget), lines(option, index).height() };
+    }
+
+    // There is always room for the scroll bar, so that nothing moves when it appears
+    static int textWidth(const QWidget *list)
+    {
+        const int bar = list->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, list);
+        return list->width() - 2 * static_cast<const QFrame *>(list)->frameWidth() - bar - 2 * MARGIN;
+    }
+
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const bool selected = option.state & QStyle::State_Selected;
+        const int width = textWidth(option.widget);
+        const Lines l = lines(option, index);
+        QRect r(option.rect.right() - MARGIN - width, option.rect.top() + MARGIN, width, 0);
+        auto draw = [&](const QStringList &text, const QFont &font) {
+            p->setFont(font);
+            r.setHeight(QFontMetrics(font).height());
+            for (const QString &line : text) {
+                p->drawText(r, Qt::AlignRight | Qt::AlignVCenter, line);
+                r.translate(0, r.height());
+            }
+        };
+        p->save();
+        if (selected) p->fillRect(option.rect, option.palette.highlight());
+        p->setPen(option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
+        p->setOpacity(0.7);
+        draw(l.expression, l.small);
+        p->setOpacity(1);
+        draw(l.result, l.large);
+        p->restore();
+    }
+};
+}
+
+HistoryList::HistoryList(QWidget *parent) : QListWidget(parent)
+{
+    setItemDelegate(new Delegate(this));
+    setFocusPolicy(Qt::NoFocus);                                    // the keys belong to the calculator
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+}
+
+void HistoryList::setLines(const QStringList &lines)
+{
+    QStringList shown;
+    for (int i = 0; i < count(); i++) shown << item(i)->text();
+    if (shown == lines) return;                                     // keep the selection and the position
+    clear();
+    addItems(lines);
+    for (int i = 0; i < count(); i++) item(i)->setToolTip(QStringLiteral("<qt>%1</qt>").arg(lines[i].toHtmlEscaped()));      // <qt>: long ones are wrapped
+    scrollToTop();
+}

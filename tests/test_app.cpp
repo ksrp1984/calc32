@@ -255,7 +255,7 @@ TEST_CASE("menu height")
         const std::vector<Menu> bar = menuBar(layout, decimal, russian);
         REQUIRE(bar.size() == 4);
         CHECK(bar[2].text == (russian ? "П&араметры" : "&Options"));
-        CHECK(bar[2].items.size() == 3);
+        CHECK(bar[2].items.size() == 5);                    // three submenus, a separator, History
         for (const Menu &menu : bar)
             CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
     }
@@ -427,6 +427,61 @@ TEST_CASE("scale")
     CHECK(damaged.checked(IDM_SCALE_FIRST));
 }
 
+TEST_CASE("history panel")
+{
+    Calculator c;
+    const int width = c.window.main.width;
+    auto lines = [&c] { return c.window.state.at(IDC_LIST_HISTORY).list; };
+    auto open = [&c] { return c.window.state.count(IDC_LIST_HISTORY) == 1; };
+    auto ctrlH = [&c](bool repeat = false) { KeyPress k; k.ch = 'H'; k.ctrl = true; k.repeat = repeat; return c.window.events->key(k); };
+    CHECK(!open());                                         // closed by default
+    CHECK(!c.checked(IDM_HISTORY));
+    c.type("2+3=");                                         // recorded even while the panel is closed
+    c.type("7*");
+    c.choose("Журнал");
+    CHECK(open());
+    CHECK(c.checked(IDM_HISTORY));
+    CHECK(c.window.main.width > width);
+    CHECK(c.settings.saved["history"] == "true");
+    CHECK(c.lcd() == "7,");                                 // the calculation goes on
+    c.type("6=");
+    CHECK(c.lcd() == "42,");
+    CHECK(lines() == std::vector<std::string> { "7 * 6 =\n42", "2 + 3 =\n5" });
+
+    c.window.events->choose(IDC_LIST_HISTORY, 1);           // a double click
+    CHECK(c.lcd() == "5,");
+    c.type("+1=");
+    CHECK(c.lcd() == "6,");
+    CHECK(lines().front() == "5 + 1 =\n6");
+
+    CHECK(ctrlH());
+    CHECK(!open());
+    CHECK(c.window.main.width == width);
+    CHECK(c.settings.saved["history"] == "false");
+    CHECK(ctrlH());
+    CHECK(ctrlH(true));                                     // holding the keys does not make it blink
+    CHECK(open());
+    CHECK(lines().size() == 3);
+
+    c.choose("Инженерный");                                 // other modes and languages keep it
+    CHECK(lines().size() == 3);
+    c.choose("English");
+    CHECK(lines().size() == 3);
+    CHECK(c.inMenu("History"));
+    c.choose("Hex");
+    c.type("ff+1=");
+    CHECK(lines().front() == "Hex: FF + 1 =\n100");
+
+    c.press(IDC_BUTTON_CLEAR_HISTORY);
+    CHECK(lines().empty());
+    CHECK(!c.enabled(IDC_BUTTON_CLEAR_HISTORY));
+    CHECK(c.lcd() == "100");
+
+    Calculator again(LAYOUT_STANDARD, { { "history", "true" } });
+    CHECK(again.window.state.count(IDC_LIST_HISTORY) == 1); // open as it was left, but empty
+    CHECK(again.window.state.at(IDC_LIST_HISTORY).list.empty());
+}
+
 TEST_CASE("languages")
 {
     Calculator c(LAYOUT_SCIENTIFIC);
@@ -473,11 +528,20 @@ TEST_CASE("layout")
         core_reset();
         core_set_layout(layout);
         if (hex) core_press(IDC_RADIO_HEX);
-        const Page main = mainPage(layout, russian);
-        for (const Page &page : { main, statisticsPage(russian) }) {
+        const Page main = mainPage(layout, russian, false), wide = mainPage(layout, russian, true);
+        // the history does not move anything
+        CHECK(wide.height == main.height);
+        CHECK(wide.width > main.width);
+        REQUIRE(wide.controls.size() == main.controls.size() + 2);
+        for (size_t i = 0; i < main.controls.size(); i++) {
+            const Rect &a = main.controls[i].rect, &b = wide.controls[i].rect;
+            CHECK((a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h));
+        }
+        for (size_t i = main.controls.size(); i < wide.controls.size(); i++) CHECK(wide.controls[i].rect.x >= main.width);
+        for (const Page &page : { main, wide, statisticsPage(russian) }) {
             std::vector<Control> shown;
             for (const Control &c : page.controls) {
-                if (c.id == IDC_STATIC || !core_visible(c.id)) continue;
+                if (c.id == IDC_STATIC || (c.id < IDM_HISTORY && !core_visible(c.id))) continue;
                 const Rect &a = c.rect;
                 INFO("mode " << layout << ", control " << c.id);
                 CHECK((a.x >= 0 && a.y >= 0 && a.x + a.w <= page.width && a.y + a.h <= page.height));

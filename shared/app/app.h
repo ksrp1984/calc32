@@ -28,6 +28,7 @@ private:
     void setLanguage(Language language);
     void setTheme(int theme);
     void setScale(int scale);
+    void showHistory(bool show);
     void buildPage();
     void refresh();
     State state() const;
@@ -50,6 +51,7 @@ private:
     bool m_russian = false;
     bool m_decimalMenu = true;                          // the menu was built for Dec
     bool m_canPaste = true;
+    bool m_history = false;                             // the history panel is open
     bool m_statistics = false;                          // the statistics window is open
 };
 

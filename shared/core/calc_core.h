@@ -53,6 +53,14 @@ void core_stat_load(int n);
 void core_stat_delete(int n);
 void core_stat_clear(void);
 
+/* History: what was calculated with "=", the newest first; the texts are UTF-8 */
+int  core_history_count(void);
+const char *core_history_expression(int n);
+const char *core_history_result(int n);
+int  core_history_base(int n);               /* IDC_RADIO_* */
+void core_history_load(int n);               /* puts the result on the display */
+void core_history_clear(void);
+
 /* 1: with the ReactOS bugs fixed; 0: exactly like ReactOS, for the tests (see docs/reactos-bugs.md) */
 extern int calc_fixes;
 

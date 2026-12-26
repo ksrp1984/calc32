@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "history.h"
 #include "theme.h"
 #include "calc_core.h"
 #include <QtWidgets>
@@ -76,6 +77,13 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
     case Kind::List: {
         auto *list = new QListWidget(parent);
         connect(list, &QListWidget::itemDoubleClicked, this, [this] { command(IDC_BUTTON_LOAD); });
+        w = list;
+        break;
+    }
+    case Kind::History: {
+        auto *list = new HistoryList(parent);
+        connect(list, &QListWidget::itemDoubleClicked, this,
+                [this, id, list](QListWidgetItem *item) { if (m_events) m_events->choose(id, list->row(item)); });
         w = list;
         break;
     }
@@ -224,7 +232,9 @@ void MainWindow::showControl(QWidget *w, const calc32::ItemState &state)
     } else {
         QStringList lines;
         for (const std::string &line : state.list) lines << fromUtf8(line);
-        if (auto *box = qobject_cast<QComboBox *>(w)) {
+        if (auto *history = qobject_cast<HistoryList *>(w)) {
+            history->setLines(lines);
+        } else if (auto *box = qobject_cast<QComboBox *>(w)) {
             const QSignalBlocker quiet(box);                    // only the user's choice is an event
             QStringList shown;
             for (int i = 0; i < box->count(); i++) shown << box->itemText(i);
