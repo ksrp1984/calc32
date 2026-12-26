@@ -82,6 +82,9 @@ public:
     virtual void showState(const State &state) = 0;
     virtual void flashButton(int id) = 0;                           // show it pressed for a moment
     virtual void showAbout(const std::string &name, const std::string &version, const std::string &text) = 0;
+    virtual bool ask(const std::string &title, const std::string &text,
+                     const std::string &yes, const std::string &no) = 0;    // true: the user chose yes
+    virtual void restart() = 0;                                     // close the window as the user would and start the program again
     virtual std::string selectedText() const = 0;                   // the part of the number selected with the mouse
     virtual int selectedRow() const = 0;                            // of the statistics list; -1: none
 };

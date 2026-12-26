@@ -4,7 +4,13 @@
 
 namespace calc32 {
 
-enum { IDM_THEME_FIRST = 9000, IDM_LANGUAGE_FIRST = 9100 };         // menu items that ReactOS does not have
+// Menu items that ReactOS does not have
+enum { IDM_THEME_FIRST = 9000, IDM_LANGUAGE_FIRST = 9100, IDM_SCALE_FIRST = 9200 };
+
+// Scale of the window in percent. The frontend applies the saved "scale" when the program starts
+const int scales[] = { 100, 125, 150, 200 };
+const int scaleCount = int(sizeof(scales) / sizeof(scales[0]));
+int scaleFromKey(const std::string &key);                            // index into scales; unknown -> 0
 
 Page mainPage(int layout, bool russian);
 Page statisticsPage(bool russian);

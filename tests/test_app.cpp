@@ -11,7 +11,9 @@ using namespace calc32;
 namespace {
 struct FakeWindow : Window {
     Events *events = nullptr;
-    std::string theme, about, selection;
+    std::string theme, about, selection, question;
+    bool answer = false;
+    int restarts = 0;
     Page main, statistics;
     std::vector<Menu> menu;
     State state;
@@ -34,6 +36,12 @@ struct FakeWindow : Window {
     void showState(const State &s) override { state = s; }
     void flashButton(int id) override { flashed.push_back(id); }
     void showAbout(const std::string &name, const std::string &version, const std::string &text) override { about = name + " " + version + "\n" + text; }
+    bool ask(const std::string &, const std::string &text, const std::string &yes, const std::string &no) override
+    {
+        question = text + "|" + yes + "|" + no;
+        return answer;
+    }
+    void restart() override { restarts++; events->closed(Form::Main); }
     std::string selectedText() const override { return selection; }
     int selectedRow() const override { return row; }
 };
@@ -240,6 +248,19 @@ TEST_CASE("menu")
     CHECK(c.window.about.find("GNU LGPL 2.1 or later. Toolkit 1.0.") != std::string::npos);
 }
 
+// The menu that does not fit under the menu bar is moved by Wayland, and Qt loses the mouse: View must not grow
+TEST_CASE("menu height")
+{
+    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
+        const std::vector<Menu> bar = menuBar(layout, decimal, russian);
+        REQUIRE(bar.size() == 4);
+        CHECK(bar[2].text == (russian ? "П&араметры" : "&Options"));
+        CHECK(bar[2].items.size() == 3);
+        for (const Menu &menu : bar)
+            CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
+    }
+}
+
 TEST_CASE("clipboard")
 {
     Calculator c;
@@ -367,6 +388,43 @@ TEST_CASE("themes")
         for (int i = 0; i < themeCount; i++) CHECK(c.checked(IDM_THEME_FIRST + i) == (i == t));
         CHECK(c.lcd() == "42,");
     }
+}
+
+TEST_CASE("scale")
+{
+    Calculator c;
+    FakeWindow &w = c.window;
+    c.type("42");
+    CHECK(c.checked(IDM_SCALE_FIRST));
+
+    c.choose("150%");                                       // the user answers "later"
+    CHECK(w.question.find("после перезапуска") != std::string::npos);
+    CHECK(w.question.find("|Перезапустить сейчас|Позже") != std::string::npos);
+    CHECK(w.restarts == 0);
+    CHECK(c.settings.saved["scale"] == "150");
+    for (int i = 0; i < scaleCount; i++) CHECK(c.checked(IDM_SCALE_FIRST + i) == (scales[i] == 150));
+    CHECK(c.lcd() == "42,");
+
+    w.question = "";
+    c.choose("100%");                                       // the window already has this scale
+    CHECK(w.question.empty());
+    CHECK(c.settings.saved["scale"] == "100");
+
+    c.choose("Инженерный");
+    c.choose("English");
+    w.answer = true;
+    c.choose("200%");                                       // "now"
+    CHECK(w.question.find("|Restart now|Later") != std::string::npos);
+    CHECK(w.restarts == 1);
+    CHECK(c.settings.saved["scale"] == "200");
+    CHECK(c.settings.saved["layout"] == std::to_string(LAYOUT_SCIENTIFIC));   // saved as when the window is closed
+
+    Calculator again(LAYOUT_STANDARD, { { "scale", "200" } });
+    CHECK(again.checked(IDM_SCALE_FIRST + 3));
+    again.choose("200%");
+    CHECK(again.window.question.empty());
+    Calculator damaged(LAYOUT_STANDARD, { { "scale", "5000" } });
+    CHECK(damaged.checked(IDM_SCALE_FIRST));
 }
 
 TEST_CASE("languages")

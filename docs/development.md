@@ -37,8 +37,11 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 
 ## Themes
 
-`View -> Theme`: Light (default), Dark, Classic. The choice is saved. Colours are in the `themes[]` table in
+`Options -> Theme`: Light (default), Dark, Classic. The choice is saved. Colours are in the `themes[]` table in
 `shared/app/themes.cpp`, the look of the buttons in Qt is in `frontends/qt/theme.cpp`; a new theme is one more row in each and a title.
+
+`Options -> Scale`: the values are in `scales[]` in `shared/app/layout.h`. `main.cpp` puts the saved one into `QT_SCALE_FACTOR`;
+Qt reads it only at start, hence the restart.
 The title bar is drawn by the window manager and is not affected.
 
 ## Tests
@@ -60,7 +63,7 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
   are left out; numbers may differ by 2e-14 because of different libm versions
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
 * `test_app` - behaviour of the window with a fake window, clipboard and settings: keyboard, menus, clipboard, statistics,
-  unit conversion, themes, languages, saved settings, overlapping controls
+  unit conversion, themes, scales, languages, saved settings, overlapping controls
 * `test_install` - installing and uninstalling with umask 022, 027 and 077
 * `test_ui` - the same through the real Qt window: mouse, selection, fonts, colours, cut off texts (no display needed)
 

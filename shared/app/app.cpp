@@ -32,6 +32,7 @@ void App::start()
     const std::string layout = m_settings.value("layout"), grouping = m_settings.value("UseSep");
     core_set_layout(layout.empty() ? int(LAYOUT_STANDARD) : std::min(std::max(std::atoi(layout.c_str()), 0), 2));
     core_set_grouping(!grouping.empty() && grouping != "false" && grouping != "0");
+    m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
     m_theme = themeFromKey(m_settings.value("theme"));
     m_window.setTheme(themes[m_theme]);
     setLanguage(languageFromKey(m_settings.value("language")));
@@ -84,6 +85,20 @@ void App::setTheme(int theme)
     refresh();
 }
 
+// Window libraries read their scale only at start, so the new scale needs a restart
+void App::setScale(int scale)
+{
+    m_scale = scale;
+    m_settings.setValue("scale", std::to_string(scales[scale]));
+    refresh();
+    if (scale == m_startScale) return;
+    if (m_russian ? m_window.ask("Calc32", "Масштаб применится после перезапуска.\n"
+                                           "Число на табло, память и статистика не сохранятся.", "Перезапустить сейчас", "Позже")
+                  : m_window.ask("Calc32", "The new scale takes effect after a restart.\n"
+                                           "The number, the memory and the statistics will not be kept.", "Restart now", "Later"))
+        m_window.restart();
+}
+
 // Creates the controls of the current mode; does not touch the calculation
 void App::buildPage()
 {
@@ -130,6 +145,7 @@ State App::state() const
     s[IDM_VIEW_GROUP].checked      = core_grouping();
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
+    for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
 
     if (m_statistics) {
         s[IDC_TEXT_NITEMS].text = "n=" + std::to_string(calc_stat_count());
@@ -158,6 +174,7 @@ void App::command(int id)
         if (m.idm == id) id = m.idc;
 
     if (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + themeCount) { setTheme(id - IDM_THEME_FIRST); return; }
+    if (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) { setScale(id - IDM_SCALE_FIRST); return; }
     if (id >= IDM_LANGUAGE_FIRST && id < IDM_LANGUAGE_FIRST + 3) {
         m_settings.setValue("language", languageKeys[id - IDM_LANGUAGE_FIRST]);
         setLanguage(Language(id - IDM_LANGUAGE_FIRST));

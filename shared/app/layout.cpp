@@ -55,7 +55,7 @@ int rightEdge(const Dialog &d, const Item &a)
     return dx(right);
 }
 
-calc32::Menu item(int id, const char *text)
+calc32::Menu item(int id, const std::string &text)
 {
     const bool checkable = id != IDM_EDIT_COPY && id != IDM_EDIT_PASTE && id != IDM_HELP_ABOUT;
     return { id, text, checkable, false, {} };
@@ -114,9 +114,24 @@ calc32::Menu languageMenu(bool russian)
     for (int i = 0; i < 3; i++) menu.items.push_back(item(calc32::IDM_LANGUAGE_FIRST + i, titles[i]));
     return menu;
 }
+
+calc32::Menu scaleMenu(bool russian)
+{
+    calc32::Menu menu = { 0, russian ? "&Масштаб" : "&Scale", false, true, {} };
+    for (int i = 0; i < calc32::scaleCount; i++)
+        menu.items.push_back(item(calc32::IDM_SCALE_FIRST + i, std::to_string(calc32::scales[i]) + "%"));
+    return menu;
+}
 } // namespace
 
 namespace calc32 {
+
+int scaleFromKey(const std::string &key)
+{
+    for (int i = 0; i < scaleCount; i++)
+        if (key == std::to_string(scales[i])) return i;
+    return 0;
+}
 
 Page mainPage(int layout, bool russian)
 {
@@ -146,11 +161,11 @@ std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
         if (m[i].id == IDM_HELP_HELP)  { i++; continue; }           // there is no help file (skip its separator too)
         std::vector<Menu> &items = bar.back().items;
         items.push_back(m[i].kind == MENU_SEP ? separator() : item(m[i].id, m[i].text));
-        if (m[i].id == IDM_VIEW_GROUP) {
-            items.push_back(themeMenu(russian));
-            items.push_back(languageMenu(russian));
-        }
     }
+    // Not in View: that menu is almost as tall as the window. Wayland moves a menu that does not fit on the screen,
+    // and Qt then loses the mouse
+    bar.insert(bar.end() - 1, { 0, russian ? "П&араметры" : "&Options", false, false,
+                                { themeMenu(russian), languageMenu(russian), scaleMenu(russian) } });
     return bar;
 }
 

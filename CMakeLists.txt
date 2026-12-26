@@ -20,10 +20,21 @@ else()
 endif()
 
 if(BUILD_GUI)
-    find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
-    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+    # Not "NAMES Qt6 Qt5": with both installed, CMake takes the one that comes first in the directory.
+    # -DQT_VERSION_MAJOR=5 asks for Qt 5
+    if(NOT QT_VERSION_MAJOR EQUAL 5)
+        find_package(Qt6 QUIET COMPONENTS Widgets)
+    endif()
+    if(Qt6_FOUND)
+        set(QT_VERSION_MAJOR 6)
+    else()
+        find_package(Qt5 REQUIRED COMPONENTS Widgets)
+        set(QT_VERSION_MAJOR 5)
+        message(WARNING "Building with Qt 5. On Wayland its menus do not follow the mouse when the program is scaled. "
+                        "Qt 6 is recommended (qt6-base-dev on Debian and Ubuntu).")
+    endif()
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test)
-    message(STATUS "Qt ${QT_VERSION}")
+    message(STATUS "Qt ${Qt${QT_VERSION_MAJOR}_VERSION}")
 endif()
 
 if(SANITIZE)

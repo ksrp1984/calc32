@@ -11,9 +11,10 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 
 * Standard and scientific modes, Hex / Oct / Bin, statistics, unit conversion
 * 32-digit precision: `0.1 + 0.2 - 0.3` is exactly 0, `1 / 3 * 3` is exactly 1. Numbers up to almost 10^10000
-* Light, dark and classic themes (`View -> Theme`)
+* Light, dark and classic themes (`Options -> Theme`)
+* Scale from 100% to 200% (`Options -> Scale`), on top of the scale of the system
 * Keyboard input; select and copy the whole number or any part of it
-* English and Russian interface, following the system or chosen in `View -> Language`
+* English and Russian interface, following the system or chosen in `Options -> Language`
 
 ## Installation
 
@@ -31,7 +32,7 @@ To remove it: `sudo apt remove calc32`.
     sudo cmake --install build                       # for all users, into /usr/local
 
 For the current user only, without sudo: `cmake --install build --prefix ~/.local`.
-To try it without installing: `./build/calc32`. Qt 5 (`qtbase5-dev`) works too.
+To try it without installing: `./build/calc32`. Qt 5 (`qtbase5-dev`) is used if there is no Qt 6; on Wayland its menus do not follow the mouse at a scale other than 100%.
 
 To uninstall: `sudo cmake --build build --target uninstall` (keep the `build` directory, it holds the list of installed files).
 

@@ -11,7 +11,7 @@ static const int DISPLAY_FONT = 19, DISPLAY_FONT_MIN = 6;       // pixels
 static QString fromUtf8(const std::string &s) { return QString::fromStdString(s); }
 static QString withoutAccessKeys(QString s) { return s.replace(QLatin1Char('&'), QLatin1String("&&")); }
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+MainWindow::MainWindow(int percent) : m_percent(percent)
 {
     setWindowFlag(Qt::WindowMaximizeButtonHint, false);
     setFocusPolicy(Qt::StrongFocus);
@@ -24,7 +24,11 @@ MainWindow::~MainWindow()
 
 QDialog *MainWindow::statDialog() const { return m_stat; }
 
-void MainWindow::setTheme(const calc32::Theme &theme) { applyTheme(theme); }
+void MainWindow::setTheme(const calc32::Theme &theme)
+{
+    applyTheme(theme);
+    if (control(IDC_TEXT_OUTPUT)) fitDisplayFont();             // a new style sheet resets the fonts of the controls
+}
 
 // ---------- controls ----------
 
@@ -238,12 +242,17 @@ void MainWindow::setDisplay(const QString &text)
     if (lcd->text() == text) return;                            // do not lose the selection
     lcd->setText(text);
     lcd->setSelection(0, 0);                                    // the old selection does not apply to the new number
+    fitDisplayFont();
+}
 
-    // long numbers do not fit: shrink the font
+// Long numbers do not fit: shrink the font
+void MainWindow::fitDisplayFont()
+{
+    auto *lcd = qobject_cast<QLabel *>(control(IDC_TEXT_OUTPUT));
     QFont f = font();
     for (int px = DISPLAY_FONT; px >= DISPLAY_FONT_MIN; px--) {
         f.setPixelSize(px);
-        if (QFontMetrics(f).horizontalAdvance(text) <= lcd->contentsRect().width() - 2 * lcd->margin() - 2) break;
+        if (QFontMetrics(f).horizontalAdvance(lcd->text()) <= lcd->contentsRect().width() - 2 * lcd->margin() - 2) break;
     }
     lcd->setFont(f);
 }
@@ -260,6 +269,22 @@ void MainWindow::showAbout(const std::string &name, const std::string &version, 
 {
     QMessageBox::about(this, fromUtf8(name), QStringLiteral("<b>%1</b> %2<br>%3")
         .arg(fromUtf8(name), fromUtf8(version), fromUtf8(text).replace(QLatin1Char('\n'), QLatin1String("<br>"))));
+}
+
+bool MainWindow::ask(const std::string &title, const std::string &text, const std::string &yes, const std::string &no)
+{
+    QMessageBox box(QMessageBox::Question, fromUtf8(title), fromUtf8(text), QMessageBox::NoButton, this);
+    const QAbstractButton *accept = box.addButton(fromUtf8(yes), QMessageBox::AcceptRole);
+    box.addButton(fromUtf8(no), QMessageBox::RejectRole);
+    box.exec();
+    return box.clickedButton() == accept;
+}
+
+void MainWindow::restart()
+{
+    m_restart = true;
+    close();                                                    // saves the settings
+    QCoreApplication::quit();
 }
 
 std::string MainWindow::selectedText() const
@@ -314,7 +339,7 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
 
 void MainWindow::closeEvent(QCloseEvent *e)
 {
-    QSettings().setValue(QStringLiteral("pos"), pos());
+    QSettings().setValue(QStringLiteral("pos"), pos() * (m_percent / 100.0));
     if (m_events) m_events->closed(Form::Main);
     QMainWindow::closeEvent(e);
 }

@@ -33,6 +33,7 @@ class TestUi : public QObject
         settings.setValue("language", russian ? "ru" : "en");
         settings.setValue("theme", calc32::themes[theme].key);
         settings.setValue("UseSep", "false");
+        settings.setValue("scale", "100");
         w = new MainWindow;
         app = new calc32::App(*w, clipboardQt, settings, qtSystem());
         app->start();
@@ -267,6 +268,8 @@ private slots:
     {
         open(LAYOUT_SCIENTIFIC);
         click(QStringLiteral("42"));
+        auto displayFont = [this] { return w->control(IDC_TEXT_OUTPUT)->fontInfo().pixelSize(); };
+        const int font = displayFont();
         for (int t : { Dark, Classic, Light, Dark }) {
             const calc32::Theme &theme = calc32::themes[t];
             QAction *found = nullptr;
@@ -279,7 +282,45 @@ private slots:
             QVERIFY(found->isChecked());
             QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), QLatin1String(theme.key));
             QCOMPARE(lcd(), QStringLiteral("42,"));
+            QCOMPARE(displayFont(), font);
         }
+    }
+
+    // a new scale needs a restart: the user is asked whether to do it now
+    void scaleQuestion()
+    {
+        open(LAYOUT_STANDARD);
+        click(QStringLiteral("42"));
+        QString question;
+        auto choose = [&](const char *scale, const char *answer) {
+            question.clear();
+            QTimer waiting;                                     // the question appears when the menu command is executed
+            connect(&waiting, &QTimer::timeout, this, [&] {
+                auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                if (!box) return;
+                waiting.stop();
+                question = box->text();
+                for (QAbstractButton *b : box->buttons())
+                    if (b->text() == QString::fromUtf8(answer)) { b->click(); return; }
+                box->reject();                                  // as with Esc
+            });
+            waiting.start(5);
+            for (QAction *a : w->menuBar()->findChildren<QAction *>())
+                if (a->text() == QLatin1String(scale)) { a->trigger(); break; }
+            QTest::qWait(50);
+        };
+        for (const char *answer : { "Позже", "Esc" }) {
+            choose("150%", answer);
+            QVERIFY(question.contains(QString::fromUtf8("после перезапуска")));
+            QVERIFY(!w->restartRequested() && w->isVisible());
+            QCOMPARE(QSettings().value(QStringLiteral("scale")).toInt(), 150);
+            QCOMPARE(lcd(), QStringLiteral("42,"));
+        }
+        choose("100%", "");
+        QVERIFY(question.isEmpty());                            // the window already has this scale
+        choose("200%", "Перезапустить сейчас");
+        QVERIFY(w->restartRequested() && !w->isVisible());
+        QCOMPARE(QSettings().value(QStringLiteral("scale")).toInt(), 200);
     }
 
     // the menu switches the language on the fly and keeps everything the user has entered

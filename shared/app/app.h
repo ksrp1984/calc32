@@ -27,6 +27,7 @@ private:
     void setLayout(int layout);
     void setLanguage(Language language);
     void setTheme(int theme);
+    void setScale(int scale);
     void buildPage();
     void refresh();
     State state() const;
@@ -44,6 +45,8 @@ private:
     Units    m_units;
     Language m_language = Language::System;
     int  m_theme = 0;
+    int  m_scale = 0;                                   // chosen: index into scales
+    int  m_startScale = 0;                              // the window has this one until a restart
     bool m_russian = false;
     bool m_decimalMenu = true;                          // the menu was built for Dec
     bool m_canPaste = true;
