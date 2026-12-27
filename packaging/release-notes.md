@@ -7,6 +7,8 @@
 * And, Or, Xor and Not in Dec with numbers from 2^63 on: `18446744073709551615 Or 0` gave -1.
 * Hex, Oct, Bin: when a smaller size was chosen after an operator and then the operator was replaced, the display showed more
   digits than the size allows.
+* After `=` and another number base `(` multiplied the old result: `FF + 1 =`, Dec, `(2 + 3) * 4 =` gave 5120, now 20.
+* F-E dropped a digit of a long number for every zero after the point: 1 / (3 * 10^40) was shown as `0.e-41`.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 

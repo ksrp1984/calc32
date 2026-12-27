@@ -54,6 +54,14 @@ enum { MAX_HISTORY = 100 };
 
 static std::string number_text(const char *number);
 
+/* The number was edited, or has another base or size. What "=" gave is still a result then: "(" does not multiply it */
+static void looks_different(void)
+{
+    if (!finished.empty()) entered = false;
+    finished.clear();
+    shown = expr_t();
+}
+
 static expr_t shown_expression(void)
 {
     if (!shown.text.empty()) return shown;
@@ -149,8 +157,7 @@ static void mark_base(void)
     };
     for (pending_t &p : pending) mark(p.source);
     mark(repeat_source);
-    shown = expr_t();
-    finished.clear();
+    looks_different();
 }
 
 static void pending_clear(void)
@@ -229,7 +236,7 @@ const char *core_expression(void)
     if (calc.is_nan || !finished.empty() || nothing_typed())
         line = finished;
     else {
-        line = line_with(entered ? shown_expression() : expr_t());
+        line = line_with(entered || pending.empty() ? shown_expression() : expr_t());
         line.erase(line.find_last_not_of(' ') + 1);         /* 5 + */
     }
     return line.c_str();
@@ -1137,8 +1144,7 @@ static void core_command(int idc)
     if (idc == IDC_BUTTON_BACK || idc == IDC_BUTTON_EXP || idc == IDC_BUTTON_SIGN
         || idc == IDC_RADIO_QWORD || idc == IDC_RADIO_DWORD || idc == IDC_RADIO_WORD || idc == IDC_RADIO_BYTE)
         if (strcmp(old_text, calc.buffer)) {
-            shown = expr_t();
-            finished.clear();
+            looks_different();
             if (idc == IDC_BUTTON_SIGN && !old_shown.text.empty()) shown.text = "negate(" + old_shown.text + ")";
         }
     if (calc.is_nan && calc_fixes) {                    /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */

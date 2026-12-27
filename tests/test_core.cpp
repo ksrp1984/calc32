@@ -79,6 +79,13 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "( 4 ) =", "4." },               { I, "3 c ( 4 ) =", "4." },           { I, "fe 2 + 3 ce ( 4 ) =", "6.e+0" },
     { I, "2 + 3 = x^2 ( 4 ) =", "100." }, { I, "( 2 + 3 ) 7 =", "7." },
     { I, "0 = ( 5 ) =", "5." },           { I, "5 - 5 = ( 5 ) =", "5." },       { I, "5 + 0 = = ( 4 ) =", "4." },
+    // the same number in another base or size is still what "=" gave
+    { I, "hex F F + 1 = dec ( 2 + 3 ) * 4 =", "20." },  { I, "2 + 3 = hex ( 4 ) =", "4" },  { I, "2 + 3 = hex dec ( 4 ) =", "4." },
+    { I, "5 - 5 = hex ( 4 ) =", "4" },    { I, "hex F F F + 1 = byte ( 4 ) =", "4" },       { I, "hex F F F + 5 = byte ( 3 ) =", "3" },
+    { I, "2 + 3 = ms hex ( 4 ) =", "4" }, { I, "hex F F + 1 = byte dec ( 4 ) =", "4." },    { I, "2 + 3 = hex ( - 1 ) =", "4" },
+    { I, "2 + 3 = hex + 1 =", "6" },      { I, "2 + 3 = hex = =", "B" },        { I, "hex F F F + 5 = byte + 1 =", "5" },
+    { I, "2 + 3 = hex 7 ( 4 ) =", "1C" }, { I, "2 + 3 = hex x^2 ( 4 ) =", "64" },   { I, "2 + 3 = hex neg ( 4 ) =", "FFFFFFFFFFFFFFEC" },
+    { I, "( 2 + 3 ) hex ( 4 ) =", "14" }, { I, "2 + 3 hex ( 4 ) =", "E" },      { I, "1 / 0 = hex ( 4 ) =", "4" },
     // a number exchanged with the memory after an operator is an operand
     { I, "7 ms 2 + inv ms * 3 =", "23." }, { I, "7 ms 2 + ( inv ms * 3 ) =", "23." },   { I, "7 ms 2 + inv ms ( - 1 ) =", "-5." },
     // percent
@@ -153,6 +160,9 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "1 exp 50 =", "1.e+50" },        { I, "1 exp 9999 * 10 = = = = = = = = = = = =", "Error" },
     { I, "27 neg inv x^3", "-3." },       { I, "8 neg inv x^y 3 =", "-2." },
     { I, "1.5 fe", "1.5e+0" },            { I, "2 x^y 100 =", "1267650600228229401496703205376." },
+    { I, "3 exp 40 1/x fe", "3.3333333333333333333333333333333e-41" },  { I, "0.05 fe", "5.e-2" },
+    { I, "30 1/x fe", "3.3333333333333333333333333333333e-2" },         { I, "2 / 300 = neg fe", "-6.6666666666666666666666666666667e-3" },
+    { I, "1.5 log inv int fe", "1.7609125905568124208128900853062e-1" }, { I, "0 fe", "0.e+0" },
     { I, "9 inv x^2 back", "3." },        { I, "2 inv x^2 deg x^2", "2." },
     // integers: 64 bits, wrapping around
     { I, "hex 7 F F F F F F F F F F F F F F F + 1 =", "8000000000000000" },
@@ -364,6 +374,39 @@ TEST_CASE("the fraction of a long number")
                           want = run(I, std::to_string(a % b) + " / " + std::to_string(b) + " =");
         if (got != want && wrong++ < 10) FAIL_CHECK(typed << " " << got << ", not " << want);
     }
+    CHECK(wrong == 0);
+}
+
+// As F-E must show it: "-0.0012" -> "-1.2e-3", "100." -> "1.e+2"
+static std::string scientific(std::string number)
+{
+    const size_t e = number.find('e');
+    int power = e == std::string::npos ? 0 : std::stoi(number.substr(e + 1));
+    const std::string sign = number[0] == '-' ? "-" : "";
+    number = number.substr(sign.size(), e - sign.size());
+    const size_t point = number.find('.'), first = number.find_first_of("123456789");
+    if (first == std::string::npos) return "0.e+0";
+    power += int(point) - int(first) - (first < point);
+    number.erase(point, 1);
+    number.erase(0, number.find_first_not_of('0'));
+    number.erase(number.find_last_not_of('0') + 1);
+    return sign + number.insert(1, ".") + (power < 0 ? "e" : "e+") + std::to_string(power);
+}
+
+// With all 32 digits. Ratpack drops one for every 0 after the point: 1 / 3e+40 was 0.e-41
+TEST_CASE("F-E shows the same number")
+{
+    int wrong = 0;
+    for (const std::string number : { "1", "7 neg", "1 / 3 =", "2 / 3 =", "1 / 7 = neg", "2 sqrt", "pi", "5 / 8 =", "999.5",
+                                      "12345678901234567890123456789012", "99999999999999999999999999999999 neg", "1 - 1 exp 33 neg =" })
+        for (int power = -80; power <= 80; power++) {
+            const std::string typed = number + " * 1 exp " + std::to_string(std::abs(power)) + (power < 0 ? " neg =" : " ="),
+                              usual = run(I, typed);
+            press("fe");
+            if (core_display() != scientific(usual) && wrong++ < 10) FAIL_CHECK(typed << " " << usual << " F-E " << core_display());
+            press("fe");
+            if (core_display() != usual && wrong++ < 10) FAIL_CHECK(typed << " " << usual << " F-E F-E " << core_display());
+        }
     CHECK(wrong == 0);
 }
 
@@ -596,6 +639,10 @@ static const struct { const char *keys, *expected; } lines[] = {
     { "2 + 3 = ms", "2 + 3 =" },          { "2 + 3 = m+", "2 + 3 =" },          { "2 + 3 = mc", "2 + 3 =" },
     { "2 + 3 = fe", "2 + 3 =" },          { "2 + 3 = rad inv", "2 + 3 =" },     { "2 + 3 = back", "2 + 3 =" },
     { "7 ms 2 + 3 = inv ms", "7" },       { "2 + 3 = hex", "5" },               { "5 - 5 = hex", "" },
+    { "2 + 3 = hex dec", "5" },           { "2 + 3 = hex + 1", "5 + 1" },       { "2 + 3 = hex (", "(" },
+    { "2 + 3 = hex =", "5 + 3[dec] =" },  { "2 + 3 = hex x^2", "sqr(5)" },      { "hex 1 2 3 3 + 1 = byte (", "(" },
+    { "5 - 5 = hex - 3", "-3" },          { "5 - 5 = hex (", "(" },             { "5 - 5 = hex x^2", "sqr(0)" },
+    { "5 - 5 = hex =", "0 - 5[dec] =" },  { "0 int = hex =", "" },              { "hex A + 1 = dec fe", "1.1e+1" },
     // other number bases
     { "hex F F + 1 =", "FF + 1 =" },      { "10 + hex", "10[dec] +" },          { "10 + 15 hex", "10[dec] + F" },
     { "10 + hex A =", "10[dec] + A =" },  { "hex 1 2 3 4 byte", "34" },         { "hex F + byte", "F +" },
@@ -611,7 +658,7 @@ static const struct { const char *keys, *expected; } lines[] = {
     { "1 / 0 = rad", "1 / 0 =" },         { "1 / 0 = (", "1 / 0 =" },           { "1 / 0 = sqrt", "1 / 0 =" },
     { "1 / 0 = ce", "" },                 { "1 / 0 = c 5", "5" },               { "5 + 0 ln ce 3", "3" },
     { "1 / 0 = hex", "" },                { "1 / 0 = hex 7", "7" },             { "hex 5 / 0 = byte", "" },
-    { "53 n! hex", "fact(53)" },          { "2 + 53 n! hex", "2 + fact(53)" },  // too large for 64 bits
+    { "53 n! hex", "fact(53)" },          { "2 + 53 n! hex", "2 + fact(53)" },  { "53 n! = hex", "fact(53) =" }, // too large for Hex
 };
 
 static std::string line() { return core_expression(); }

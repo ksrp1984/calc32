@@ -264,8 +264,8 @@ void convert_text2number_2(calc_number_t *a)
 }
 
 // Numbers below 0.1. Ratpack counts the zeros after the point as digits and so drops the last ones;
-// XP shows 32 significant digits and turns to 1.23e-4 only when the number needs more than 35 places.
-static std::string small_number(const Rat &r, const std::string &usual)
+// XP shows 32 significant digits and turns to 1.23e-4 only when the number needs more than 35 places, or with F-E.
+static std::string small_number(const Rat &r, const std::string &usual, bool scientific)
 {
     Rat m(r);
     if (m.negative()) m.negate();
@@ -285,7 +285,7 @@ static std::string small_number(const Rat &r, const std::string &usual)
     digits.erase(digits.find_last_not_of('0') + 1);
 
     std::string s = r.negative() ? "-" : "";
-    if (int(digits.size()) + k <= PRECISION + 3) return s + "0." + std::string(size_t(k - 1), '0') + digits;
+    if (!scientific && int(digits.size()) + k <= PRECISION + 3) return s + "0." + std::string(size_t(k - 1), '0') + digits;
     return s + digits.substr(0, 1) + "." + digits.substr(1) + "e-" + std::to_string(k);
 }
 
@@ -293,7 +293,7 @@ static std::string shown(Rat r, bool scientific)
 {
     const std::wstring w = RatToString(r.p, scientific ? NumberFormat::Scientific : NumberFormat::Float, RADIX, PRECISION);
     const std::string s(w.begin(), w.end());
-    return scientific || r.zero() ? s : small_number(r, s);
+    return r.zero() ? s : small_number(r, s, scientific);
 }
 
 // log 1000 is 2.9999999999999999999999999999999999999. The display shows 3, but Int would make 2 of it. So a number with such a
