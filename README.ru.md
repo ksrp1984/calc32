@@ -4,8 +4,9 @@
 
 Классический калькулятор в стиле Windows XP для Linux.
 
-![Светлая тема](docs/light.ru.png)
-![Тёмная тема](docs/dark.ru.png)
+<img src="docs/light.ru.png" width="810" alt="Светлая тема: обычный и инженерный режимы, как в Windows XP">
+
+<img src="docs/dark.ru.png" width="810" alt="Тёмная тема: инженерный режим со строкой выражения и журналом">
 
 ## Возможности
 

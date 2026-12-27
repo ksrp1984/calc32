@@ -4,8 +4,9 @@
 
 A classic Windows XP-style calculator for Linux, built with Qt.
 
-![Light theme](docs/light.png)
-![Dark theme](docs/dark.png)
+<img src="docs/light.png" width="810" alt="Light theme: standard and scientific modes, as in Windows XP">
+
+<img src="docs/dark.png" width="810" alt="Dark theme: scientific mode with the expression line and the history">
 
 ## Features
 
