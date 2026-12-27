@@ -29,10 +29,12 @@ CI runs its tests on Linux (GCC), Windows (MSVC) and macOS (Clang, ARM).
 conversion; `layout.cpp` makes pages and menus from the ReactOS resources. A frontend contains no such decisions.
 `frontends/qt/main.cpp` connects the parts. The calculation in `shared/core/` is global, so there is one calculator per process.
 
-Numbers are stored as fractions with 32-digit precision, up to 9.99e+9999. `1/3*3` is exactly 1.
+Numbers are stored as fractions with 32-digit precision, up to 9.99e+9999. `1/3*3` is exactly 1. Functions have to round:
+`log 1000` is 2.999...9 inside, while the display shows 3. A number that differs from the one shown only by such an error
+becomes the one shown (`Rat::settle()`); without this Int gave 2, and `0.5 Inv sin dms` 29.596 instead of 30.
 
 The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logarithms and fractional powers of huge numbers
-(`ln 1e9999` returned 0), the sign of `arctan` of huge numbers, and hanging on `sin 1e9999`
+(`ln 1e9999` returned 0), the sign of `arctan` of huge numbers and of `(-2)^(6/2)`, and hanging on `sin 1e9999`
 (arguments above 1e100 give "Error").
 
 ## Themes

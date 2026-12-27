@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <random>
 
 static void press(const std::string &keys) { for (const std::string &k : splitKeys(keys)) core_press(keyId(k)); }
 
@@ -110,6 +111,22 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "5 n!", "120." },                { I, "171 n!", "1.2410180702176678234248405241031e+309" },  { I, "4000 n!", "Error" },
     { I, "27 inv x^3", "3." },            { I, "2 inv x^2", "1.4142135623730950488016887242097" },
     { I, "8 inv x^y 3 =", "2." },         { I, "12.75 int", "12." },
+    { I, "2 neg x^y ( 6 / 2 ) =", "-8." }, { I, "2 neg x^y ( 1.5 * 2 ) =", "-8." },     { I, "32 neg x^y 0.2 =", "-2." },
+    { I, "4 neg x^y ( 2 / 4 ) =", "Error" },    { I, "4 neg x^y 0.5 =", "Error" },      { I, "2 neg x^y 0 =", "1." },
+    { I, "2 x^y 3.1415926535897932384626433832795 =", "8.824977827076287623856429604208" },
+    { I, "0.5 inv sin dms", "30." },      { I, "1 inv tan dms", "45." },                { I, "20.2 inv dms sin inv sin dms", "20.2" },
+    { I, "1000 log int", "3." },          { I, "1000 log hex", "3" },                   { I, "1000 log n!", "6." },
+    { I, "1 inv log log inv hyp cos", "0." },
+    { I, "1.2345678901234567 ln inv ln mod 0.0000000000000001 =", "0." },
+    { I, "2 exp 25 neg log inv log mod 1 exp 26 neg =", "0." },
+    // not whole, there is just no room for the fraction: ...960.83, ...131.9945, ...981.347
+    { I, "72.8 inv ln", "41365500417623534311372160496961." },
+    { I, "72.8 inv ln int", "41365500417623534311372160496960." },
+    { I, "73.14 inv ln mod 1 = * 100 = int", "99." },   { I, "71.86 inv ln mod 1 = * 100 = int", "34." },
+    // on the way 9.608312543869257435350886801295, which is nearly the number inside by chance
+    { I, "115 * 5.057 * 2.577 / 9.289 / 4.467 / 9.595 * 9.711 * 7.991 / 6.229 / 5.757 / 2.079 "
+         "/ 5.057 / 2.577 * 9.289 * 4.467 * 9.595 / 9.711 / 7.991 * 6.229 * 5.757 * 2.079 = int", "115." },
+    { I, "3 - 1 exp 35 neg = int", "2." },      { I, "1 exp 40 + 7 = mod 10 =", "7." },     // exact numbers stay as they are
     { I, "12.75 inv int", "0.75" },       { I, "1.5 dms", "1.3" },
     { I, "1.3 inv dms", "1.5" },          { I, "15 exp 3 =", "15000." },
     { I, "15 exp 3 neg =", "0.015" },
@@ -146,6 +163,23 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "hex F F neg", "FFFFFFFFFFFFFF01" },
     { I, "hex 1 0 inv x^2", "4" },        { I, "18446744073709551616 hex", "0" },
     { I, "hex 1 B x^y 2 =", "2D9" },      { I, "5.7 and 3 =", "1." },
+    // And, Or, Xor and Not in Dec: a number has no size there, 2^63 is not a negative one
+    { I, "18446744073709551615 or 0 =", "18446744073709551615." },
+    { I, "18446744073709551616 or 1 =", "18446744073709551617." },
+    { I, "5 xor 9223372036854775808 =", "9223372036854775813." },
+    { I, "9223372036854775808 and 9223372036854775808 =", "9223372036854775808." },
+    { I, "9223372036854775808 not", "-9223372036854775809." },          { I, "18446744073709551616 not not", "18446744073709551616." },
+    { I, "9223372036854775808 and 1 neg =", "9223372036854775808." },
+    { I, "18446744073709551616 neg or 5 =", "-18446744073709551611." },
+    { I, "hex F F F F F F F F F F F F F F F F dec or 0 =", "18446744073709551615." },
+    { I, "hex 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 or dec 1 =", "9223372036854775809." },
+    { I, "18446744073709551617 or hex 2 =", "3" },                      { I, "9223372036854775809 neg and hex F =", "F" },
+    { I, "5 neg and 255 =", "251." },     { I, "5 neg xor 4 =", "-1." },        { I, "5 neg or 2 =", "-5." },
+    { I, "7019.22 xor 1 =", "7018." },    { I, "7.9 neg or 0 =", "-7." },       { I, "7.9 neg not", "6." },
+    { I, "1 neg not", "0." },             { I, "1 neg not xor 5 =", "5." },     { I, "0 neg not", "-1." },
+    { I, "46 n! xor 46 n! =", "0." },     { I, "46 n! mod 1000007 =", "177886." },
+    { I, "46 n! or 1 = mod 1000007 =", "177887." },     { I, "46 n! neg or 1 = mod 1000007 =", "-177885." },
+    { I, "53 n! or 1 =", "Error" },       { I, "53 n! not", "Error" },
     // ReactOS Calc bugs fixed in the port
     { I, "360 sin", "0." },               { I, "10 inv log", "10000000000." },
     { I, "0 inv log", "1." },             { S, "5 m+ 5 m+ mr", "10." },
@@ -203,6 +237,12 @@ static const struct { const char *keys, *expected; } integers[] = {
     { "hex 0 not inv lsh 3 F =", "1" },   { "hex 0 not inv lsh 4 0 =", "0" }, { "hex 5 inv lsh 0 not =", "0" },
     { "hex byte 1 lsh 7 =", "80" },       { "hex byte 1 lsh 8 =", "0" },      { "hex byte F F inv lsh 8 =", "0" },
     { "hex byte 1 lsh 4 0 =", "0" },      { "hex 5 lsh 0 =", "5" },           { "1 lsh 64 =", "18446744073709551616." },
+    // a smaller size after an operator, then another operator: the first number is whole, the display has the chosen size
+    { "hex F F F F F + byte -", "FF" },   { "hex F F F F F + byte - 1 =", "FE" },     { "hex F F F F F + byte +", "FF" },
+    { "hex F F F F F + byte - dec", "255." },         { "hex F F F F F + byte - qword", "FF" },
+    { "hex F F F F F / byte =", "10" },   { "hex F F F F F + byte / =", "10" },       { "hex F F F F F + word / byte lsh", "FF" },
+    { "oct 1 7 7 7 7 7 7 + byte *", "377" },          { "1048575 + bin byte -", "11111111" },
+    { "32 n! + hex /", "AC18B9A580000000" },          { "32 n! + hex byte lsh", "0" },
     { "0 not", "-1." },                   { "5 neg and 3 =", "3." },            // Dec has a sign
     { "7 neg / 2 =", "-3.5" },            { "7 neg mod 4 =", "-3." },
 };
@@ -215,10 +255,13 @@ TEST_CASE("integers")
 // All sequences of four keys: the number that goes on, here into the memory, is the one on the display
 TEST_CASE("the number on the display is the one that goes on")
 {
-    static const std::string keys[] = { "0", "2", ".", "+", "(", ")", "=", "neg", "sqrt", "back", "ce", "mr", "exp", "fe" };
-    const size_t n = sizeof(keys) / sizeof(keys[0]);
+    static const std::string both[2][14] = {
+        { "0", "2", ".", "+", "(", ")", "=", "neg", "sqrt", "back", "ce", "mr", "exp", "fe" },
+        { "0", "2", "A 1 2", "+", "(", ")", "=", "neg", "not", "back", "ce", "mr", "byte", "qword" } };
+    const size_t n = 14;
     int checked = 0, wrong = 0;
     for (const std::string base : { "dec ", "hex " }) for (size_t i = 0; i < n * n * n * n; i++) {
+        const auto &keys = both[base == "hex "];
         const std::string typed = base + keys[i / n / n / n] + " " + keys[i / n / n % n] + " " + keys[i / n % n] + " " + keys[i % n];
         const std::string shown = run(I, typed);
         if (shown == "Error") continue;
@@ -230,6 +273,179 @@ TEST_CASE("the number on the display is the one that goes on")
     }
     CHECK(wrong == 0);
     CHECK(checked > 50000);
+}
+
+// log 1000 is 2.9999999999999999999999999999999999999 inside, and the display shows 3. A result that is shown in full is the
+// number shown: every function of it gives the same as for 3 that was typed
+TEST_CASE("functions of a result are those of the number on the display")
+{
+    static const std::string results[] = {
+        "sqrt x^2", "inv x^3 x^3", "ln inv ln", "inv ln ln", "log inv log", "inv log log", "sin * 2 =", "inv tan tan", "x^y 0.5 = x^2",
+        "x^2 x^y 0.5 =", "/ 200 = inv sin sin * 200 =", "rad sin inv sin", "inv hyp sin hyp sin", "/ 20 = inv sin", "/ 20 = inv cos",
+        "1/x 1/x", "/ 7 * 7 =", "/ 200 * 200 =", "sqrt x^2 / 8 =", "inv log log / 10 =", "sqrt x^2 neg", "sqrt x^2 1/x",
+        "sqrt x^2 * 45 =", "exp 40 log inv log", "exp 25 neg log inv log" };
+    static const std::string uses[] = {
+        "int", "inv int", "hex", "bin byte", "not", "dms", "inv dms", "and 6 =", "or 8 =", "xor 5 =", "mod 3 =", "mod 0.1 =",
+        "* 0 + 100 mod mr =", "* 0 + 100 and mr =", "* 0 + 5 lsh mr =", "* 0 + 5 inv lsh mr =", "* 0 + 2 neg x^y mr =",
+        "* 0 + 8 neg inv x^y mr =", "+ hex 1 =", "hex mr", "dat hex sum", "sin", "cos", "tan", "inv sin", "inv cos", "rad sin", "rad tan",
+        "inv hyp cos", "inv hyp tan", "ln", "inv ln", "sqrt", "x^2", "1/x" };
+    int checked = 0, wrong = 0;
+    for (const std::string &r : results) for (int n = 0; n <= 20; n += n < 5 ? 1 : 5) {
+        const std::string result = std::to_string(n) + " " + r, shown = run(I, result);
+        if (shown == "Error" || shown.size() - shown.find_first_of("123456789") > 20) continue;     // not in full
+        const size_t e = shown.find('e');
+        const std::string typed = shown[0] == '-' ? shown.substr(1) + " neg" : e == std::string::npos ? shown
+                                : shown.substr(0, e) + " exp " + shown.substr(e + 2) + (shown[e + 1] == '-' ? " neg" : "");
+        std::vector<std::string> got, want;
+        for (std::vector<std::string> *list : { &got, &want }) {
+            press("ms");                                            // the memory has the number as it is inside
+            for (const std::string &use : uses) {
+                press("hex qword dec deg c mr " + use);
+                list->push_back(core_display());
+            }
+            run(I, typed);
+        }
+        for (size_t i = 0; i < got.size(); i++, checked++)
+            if (got[i] != want[i] && wrong++ < 10)
+                FAIL_CHECK(result << " " << uses[i] << ": " << got[i] << ", but " << typed << " " << uses[i] << ": " << want[i]);
+    }
+    CHECK(wrong == 0);
+    CHECK(checked > 4000);
+}
+
+TEST_CASE("whole results of up to 32 digits")
+{
+    std::mt19937 random(1);
+    int whole = 0, wrong = 0;
+    for (const char *way : { " log inv log", " ln inv ln", " inv x^3 x^3" }) for (int i = 0; i < 160; i++) {
+        std::string number(1, char('1' + random() % 9));
+        while (int(number.size()) < 17 + i % 16) number += char('0' + random() % 10);
+        const std::string typed = number + way, shown = run(I, typed);
+        if (shown != number + ".") continue;                        // the last digit is a rounding error
+        whole++;
+        press("int");
+        if (core_display() != shown && wrong++ < 5) FAIL_CHECK(typed << " " << shown << " int " << core_display());
+    }
+    CHECK(wrong == 0);
+    CHECK(whole > 450);
+}
+
+// Ratpack cuts long fractions. There and back again the number is the same, also for Int
+TEST_CASE("many multiplications and divisions")
+{
+    std::mt19937 random(1);
+    int whole = 0, wrong = 0;
+    for (int i = 0; i < 300; i++) {
+        const std::string number = std::to_string(random() % 200 + 1);
+        std::string there = number, back;
+        for (int steps = 8 + int(random() % 12); steps > 0; steps--) {
+            const std::string x = std::to_string(random() % 9 + 1) + "." + std::to_string(random() % 900 + 100);
+            const bool multiply = random() % 2;
+            there += (multiply ? " * " : " / ") + x;
+            back += (multiply ? " / " : " * ") + x;
+        }
+        const std::string typed = there + back + " =", shown = run(I, typed);
+        if (shown != number + ".") continue;                        // the last digit is a rounding error
+        whole++;
+        press("int");
+        if (core_display() != shown && wrong++ < 5) FAIL_CHECK(typed << " " << shown << " int " << core_display());
+    }
+    CHECK(wrong == 0);
+    CHECK(whole > 270);
+}
+
+// A number with more digits than the display has keeps them all, also when the last ones shown happen to be zeros
+TEST_CASE("the fraction of a long number")
+{
+    int wrong = 0;
+    for (const std::string way : { "", "ln inv ln " })
+    for (int b = 7; b < 100; b += 2) for (int a = b * 11; a < b * 100; a = a * 2 + 1) {
+        const std::string typed = std::to_string(a) + " / " + std::to_string(b) + " = " + way + "mod 1 =", got = run(I, typed),
+                          want = run(I, std::to_string(a % b) + " / " + std::to_string(b) + " =");
+        if (got != want && wrong++ < 10) FAIL_CHECK(typed << " " << got << ", not " << want);
+    }
+    CHECK(wrong == 0);
+}
+
+// (-8)^(1/3) is -2, and so are (-8)^(2/6) and (-8)^(0.5/1.5): only the fraction in its lowest terms tells the sign
+TEST_CASE("powers of negative numbers")
+{
+    for (const std::string k : { "1", "2", "3", "10", "0.5" })
+    for (const int a : { 1, 2, 3, 8, 32 }) for (int p = 1; p <= 6; p++) for (int q = 1; q <= 6; q++) {
+        const std::string up_k = std::to_string(p) + " * " + k, down_k = std::to_string(q) + " * " + k,
+                          typed = std::to_string(a) + " neg x^y ( " + up_k + " / ( " + down_k + " ) ) =", got = run(I, typed);
+        int odd = q, up = p;
+        while (odd % 2 == 0 && up % 2 == 0) { odd /= 2; up /= 2; }
+        CAPTURE(typed, got);
+        if (odd % 2 == 0) { REQUIRE(got == "Error"); continue; }
+        double value = 0;
+        REQUIRE(toDouble(got, &value));
+        const double want = std::pow(a, double(p) / q) * (up % 2 ? -1 : 1);
+        REQUIRE(std::fabs(value - want) <= 1e-12 * std::fabs(want));
+    }
+}
+
+// A whole number of 128 bits, in two's complement
+struct Wide {
+    std::uint32_t part[4] = {};                                     // the lowest first
+
+    static Wide read(const std::string &s)
+    {
+        Wide n;
+        for (char c : s) {
+            if (c == '-') continue;
+            std::uint64_t carry = std::uint64_t(c - '0');
+            for (std::uint32_t &p : n.part) { carry += std::uint64_t(p) * 10; p = std::uint32_t(carry); carry >>= 32; }
+        }
+        return s[0] == '-' ? n.negated() : n;
+    }
+    Wide negated() const
+    {
+        Wide n;
+        std::uint64_t carry = 1;
+        for (int i = 0; i < 4; i++) { carry += std::uint32_t(~part[i]); n.part[i] = std::uint32_t(carry); carry >>= 32; }
+        return n;
+    }
+    std::string text() const
+    {
+        if (part[3] >> 31) return "-" + negated().text();
+        Wide n = *this;
+        std::string s;
+        do {
+            std::uint64_t rest = 0;
+            for (int i = 3; i >= 0; i--) { rest = rest << 32 | n.part[i]; n.part[i] = std::uint32_t(rest / 10); rest %= 10; }
+            s.insert(s.begin(), char('0' + rest));
+        } while (n.part[0] | n.part[1] | n.part[2] | n.part[3]);
+        return s;
+    }
+};
+
+// Everything that can be typed, up to 32 digits, against the arithmetic above
+TEST_CASE("And, Or, Xor and Not in Dec")
+{
+    std::mt19937 random(1);
+    auto number = [&] {
+        Wide n;
+        for (int bits = int(random() % 107), i = 0; i < 4; i++, bits -= 32)
+            n.part[i] = bits >= 32 ? std::uint32_t(random()) : bits > 0 ? std::uint32_t(random()) >> (32 - bits) : 0;
+        return random() % 3 ? n : n.negated();
+    };
+    auto keys = [](const std::string &s) { return s[0] == '-' ? s.substr(1) + " neg" : s; };
+    static const std::string names[] = { "and", "or", "xor", "not" };
+    int wrong = 0;
+    for (int i = 0; i < 4000; i++) {
+        const Wide a = number(), b = random() % 8 ? number() : a;
+        const std::string x = a.text(), y = b.text(), &op = names[i % 4];
+        REQUIRE(Wide::read(x).text() == x);
+        Wide want;
+        for (int k = 0; k < 4; k++) {
+            const std::uint32_t p = a.part[k], q = b.part[k];
+            want.part[k] = op == "and" ? p & q : op == "or" ? p | q : op == "xor" ? p ^ q : std::uint32_t(~p);
+        }
+        const std::string typed = keys(x) + " " + op + (op == "not" ? "" : " " + keys(y) + " ="), got = run(I, typed);
+        if (got != want.text() + "." && wrong++ < 10) FAIL_CHECK(typed << " " << got << ", not " << want.text());
+    }
+    CHECK(wrong == 0);
 }
 
 // C and CE, which then do the same, bring the calculator back. So does everything that puts a number in place of "Error":

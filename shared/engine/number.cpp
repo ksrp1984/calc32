@@ -45,7 +45,8 @@ struct Rat {
     bool zero() const { return zerrat(p); }
     bool negative() const { return !zero() && SIGN(p) < 0; }
     void negate() { p->pp->sign = -p->pp->sign; }
-    void trunc() { intrat(&p, RADIX, PRECISION); }
+    void settle();
+    void trunc() { settle(); intrat(&p, RADIX, PRECISION); }
     bool integer() const { Rat t(*this); fracrat(&t.p, RADIX, PRECISION); return t.zero(); }
     // approximate decimal exponent, off by up to about ten
     double exp10() const
@@ -69,6 +70,7 @@ void store(calc_number_t *c, Rat &r)
         if (e > MAX_EXP10 + 50 || !less(a, limit)) { calc.is_nan = true; return; }
     }
     if (r.zero() || e < -MAX_EXP10) { c->r.reset(); return; }
+    r.settle();
     c->r = std::make_shared<const RatHolder>(r.p);
     r.p = nullptr;
 }
@@ -91,7 +93,9 @@ template <class F> void unary(calc_number_t *c, F f)
 Rat power(const Rat &a, const Rat &b)
 {
     Rat r(a);
-    powrat(&r.p, b.p, RADIX, PRECISION);
+    // powrat takes (-2)^(6/2) for the square root of (-2)^6, which is 8
+    if (a.negative()) powratcomp(&r.p, b.p, RADIX, PRECISION);
+    else              powrat(&r.p, b.p, RADIX, PRECISION);
     return r;
 }
 
@@ -140,12 +144,18 @@ Rat fromU64(unsigned long long v)
     return hi;
 }
 
-// Integer part modulo 2^64 (two's complement)
-unsigned long long toU64(Rat r)
+Rat whole(Rat r)
 {
     r.trunc();
-    if (r.zero()) return 0;
     if (r.exp10() > 60) throw CALC_E_OVERFLOW;      // the lowest digits are unknown by then
+    return r;
+}
+
+// Integer part modulo 2^64 (two's complement)
+unsigned long long toU64(const Rat &n)
+{
+    Rat r = whole(n);
+    if (r.zero()) return 0;
     const bool neg = r.negative();
     if (neg) r.negate();
     Rat mod = fromU64(1ULL << 63);
@@ -211,6 +221,32 @@ void num_change_base(calc_number_t *n, unsigned int from, unsigned int to)
 
 void convert_real_integer(unsigned int base) { num_change_base(&calc.code, calc.base, base); }
 
+// A number as it is typed or shown: "-1.25", "1.e+40"
+static Rat parse(std::string s)
+{
+    std::string e;
+    const bool neg = !s.empty() && s[0] == '-';
+    if (neg) s.erase(0, 1);
+    bool eneg = false;
+    const size_t i = s.find('e');
+    if (i != std::string::npos) {
+        e = s.substr(i + 1);
+        s.erase(i);
+        if (!e.empty() && (e[0] == '+' || e[0] == '-')) { eneg = e[0] == '-'; e.erase(0, 1); }
+    }
+    Rat r;
+    e.erase(0, e.find_first_not_of('0'));
+    if (e.find_first_not_of("0123456789") != std::string::npos) throw CALC_E_DOMAIN;
+    if (e.size() > 5) {
+        if (eneg) return r;                 // 0
+        throw CALC_E_OVERFLOW;
+    }
+    destroyrat(r.p);
+    r.p = StringToRat(neg, std::wstring(s.begin(), s.end()), eneg, std::wstring(e.begin(), e.end()), RADIX, PRECISION);
+    if (r.p == nullptr) throw CALC_E_DOMAIN;
+    return r;
+}
+
 void convert_text2number_2(calc_number_t *a)
 {
     unsigned long long u = 0;
@@ -221,29 +257,7 @@ void convert_text2number_2(calc_number_t *a)
         for (const char *p = calc.buffer; *p; p++) u = (u << 1) | (*p == '1');
         break;
     default:
-        calculate(a, [] {
-            std::string s(calc.buffer), e;
-            const bool neg = !s.empty() && s[0] == '-';
-            if (neg) s.erase(0, 1);
-            bool eneg = false;
-            const size_t i = s.find('e');
-            if (i != std::string::npos) {
-                e = s.substr(i + 1);
-                s.erase(i);
-                if (!e.empty() && (e[0] == '+' || e[0] == '-')) { eneg = e[0] == '-'; e.erase(0, 1); }
-            }
-            Rat r;
-            e.erase(0, e.find_first_not_of('0'));
-            if (e.find_first_not_of("0123456789") != std::string::npos) throw CALC_E_DOMAIN;
-            if (e.size() > 5) {
-                if (eneg) return r;                 // 0
-                throw CALC_E_OVERFLOW;
-            }
-            destroyrat(r.p);
-            r.p = StringToRat(neg, std::wstring(s.begin(), s.end()), eneg, std::wstring(e.begin(), e.end()), RADIX, PRECISION);
-            if (r.p == nullptr) throw CALC_E_DOMAIN;
-            return r;
-        });
+        calculate(a, [] { return parse(calc.buffer); });
         return;
     }
     num_from_u64(a, u);
@@ -275,14 +289,37 @@ static std::string small_number(const Rat &r, const std::string &usual)
     return s + digits.substr(0, 1) + "." + digits.substr(1) + "e-" + std::to_string(k);
 }
 
+static std::string shown(Rat r, bool scientific)
+{
+    const std::wstring w = RatToString(r.p, scientific ? NumberFormat::Scientific : NumberFormat::Float, RADIX, PRECISION);
+    const std::string s(w.begin(), w.end());
+    return scientific || r.zero() ? s : small_number(r, s);
+}
+
+// log 1000 is 2.9999999999999999999999999999999999999. The display shows 3, but Int would make 2 of it. So a number with such a
+// rounding error becomes the one shown: if that is whole or short (8 digits less than there is room for), and if it is nearly
+// the same. The errors are below 1e-36; a larger difference is a real fraction that has no room on the display.
+// Exact numbers stay as they are: only fractions that Ratpack has cut, see trimit(), have a denominator of 5 words
+void Rat::settle()
+{
+    if (zero() || g_ratio * (p->pq->cdigit + p->pq->exp - 1) <= PRECISION) return;
+    const std::string s = shown(*this, false);
+    const bool whole = s.find('.') >= s.size() - 1;             // or there is no point
+    if (!whole && s.size() - s.find_first_of("123456789") > size_t(PRECISION - 8)) return;
+
+    static const Rat limit = power10(-35);
+    const Rat round = parse(s);
+    Rat error(round);
+    error.div(*this);
+    _subrat(&error.p, rat_one, PRECISION);
+    if (error.negative()) error.negate();
+    if (less(error, limit)) *this = round;
+}
+
 void prepare_rpn_result_2(calc_number_t *n, char *buffer, int size, int base)
 {
     if (base == IDC_RADIO_DEC) {
-        Rat r(*n);
-        auto text = [&](NumberFormat f) { const std::wstring w = RatToString(r.p, f, RADIX, PRECISION); return std::string(w.begin(), w.end()); };
-        std::string s = text(calc.sci_out ? NumberFormat::Scientific : NumberFormat::Float);
-        if (!calc.sci_out && !r.zero()) s = small_number(r, s);
-        snprintf(buffer, size, "%s", s.c_str());
+        snprintf(buffer, size, "%s", shown(Rat(*n), calc.sci_out).c_str());
         return;
     }
     const unsigned long long u = (unsigned long long)num_to_i64(n);
@@ -323,9 +360,23 @@ static void shift(calc_number_t *r, const calc_number_t *x, const calc_number_t 
 void op_shl(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { shift(r, a, b, 1); }
 void op_shr(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { shift(r, a, b, -1); }
 
-void op_and(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { num_from_i64(r, num_to_i64(a) & num_to_i64(b)); }
-void op_or (calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { num_from_i64(r, num_to_i64(a) | num_to_i64(b)); }
-void op_xor(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { num_from_i64(r, num_to_i64(a) ^ num_to_i64(b)); }
+// And, Or, Xor of whole numbers of any size: in Dec 2^64 - 1 Or 0 is 2^64 - 1, not -1. A negative number is in two's
+// complement of 256 bits, which is more than whole() lets through
+static void logic(calc_number_t *r, const calc_number_t *x, const calc_number_t *y, void (*f)(PRAT *, PRAT, uint32_t, int32_t))
+{
+    calculate(r, [&] {
+        static const Rat size = power(Rat(2), Rat(256)), half = power(Rat(2), Rat(255));
+        Rat a = whole(Rat(*x)), b = whole(Rat(*y));
+        if (a.negative()) a.add(size);
+        if (b.negative()) b.add(size);
+        f(&a.p, b.p, RADIX, PRECISION);
+        if (!less(a, half)) _subrat(&a.p, size.p, PRECISION);       // subrat takes 2^256 - 1 for 2^256
+        return a;
+    });
+}
+void op_and(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { logic(r, a, b, andrat); }
+void op_or (calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { logic(r, a, b, orrat); }
+void op_xor(calc_number_t *r, const calc_number_t *a, const calc_number_t *b) { logic(r, a, b, xorrat); }
 
 // ---------- functions ----------
 
@@ -377,7 +428,7 @@ void rpn_sign(calc_number_t *c) { unary(c, [](Rat &r) { r.negate(); }); }
 void rpn_pi(calc_number_t *c)   { unary(c, [](Rat &r) { r = Rat(pi); }); }
 void rpn_2pi(calc_number_t *c)  { unary(c, [](Rat &r) { r = Rat(two_pi); }); }
 
-void rpn_not(calc_number_t *c) { num_from_i64(c, ~num_to_i64(c)); }
+void rpn_not(calc_number_t *c)  { unary(c, [](Rat &r) { r = whole(r); r.add(Rat(1)); r.negate(); }); }
 
 void rpn_fact(calc_number_t *c)
 {

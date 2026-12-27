@@ -859,6 +859,7 @@ static void run_binary(int idc)
         if (x == RPN_OPERATOR_PERCENT)    pending_percent();
         else if (x == RPN_OPERATOR_EQUAL) pending_equal();
         else                              pending_operator(x);
+        cut_to_size();                                      /* FFFFF + Byte -: the first number stays as it is */
         display_rpn_result(&calc.code);
         op_pressed = !calc.is_nan && x != RPN_OPERATOR_PERCENT && x != RPN_OPERATOR_EQUAL;
         return;

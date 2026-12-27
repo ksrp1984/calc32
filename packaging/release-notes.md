@@ -1,10 +1,12 @@
-**A result can be copied from the history:** choose an entry with the mouse, then Ctrl+C or the right button.
+**Wrong results corrected:**
 
-The history shows a number of 32 digits on one line, with the sign, the comma and the exponent. The panel is a little wider and
-uses all of its width; before, room for the scroll bar was left free even when there was none.
-
-In KDE the expressions in the history were broken into too many lines: they were measured with the font of the desktop, but drawn
-with a smaller one. The broom is now right above the history.
+* A result shown as a whole number could be a little less inside, and what depends on the whole part went wrong: `100 log Int`
+  gave 1, `1000 log Hex` gave 2, `0.5 Inv sin dms` gave 29.596 instead of 30. The same with n!, Mod, And, Or, Xor, Not, Lsh,
+  and after long chains of multiplications and divisions. Now everything goes on with the number shown.
+* Powers of negative numbers with a fraction that can be reduced: `(-2)^(6/2)` gave 8, `(-32)^0.2` gave 2. Now -8 and -2.
+* And, Or, Xor and Not in Dec with numbers from 2^63 on: `18446744073709551615 Or 0` gave -1.
+* Hex, Oct, Bin: when a smaller size was chosen after an operator and then the operator was replaced, the display showed more
+  digits than the size allows.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 
