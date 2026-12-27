@@ -41,6 +41,7 @@ protected:
 private:
     QWidget *createControl(const calc32::Control &c, QWidget *parent);
     QLabel  *createDisplay(const calc32::Control &c, QWidget *parent);
+    void putIntoMenuBar(QWidget *w, int margin);
     void openStatistics(const calc32::Page &page);
     void fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, bool exclusive);
     void displayMenu(const std::vector<calc32::Menu> &items, const QPoint &pos);
@@ -56,4 +57,5 @@ private:
     QHash<int, QWidget *> m_statControls;       // of the statistics window, while it is open
     QHash<int, QAction *> m_actions;
     QPointer<QDialog> m_stat;
+    QPointer<QWidget> m_corner;                 // of the menu bar
 };

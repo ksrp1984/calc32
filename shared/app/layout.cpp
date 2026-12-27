@@ -138,13 +138,13 @@ int scaleFromKey(const std::string &key)
 static void addHistory(Page &p, bool russian)
 {
     const auto display = std::find_if(p.controls.begin(), p.controls.end(), [](const Control &c) { return c.kind == Kind::Display; });
-    int bottom = 0, height = 0;                                     // of the lowest button, to end on the same line
+    int bottom = 0;                                                 // of the lowest button, to end on the same line
     for (const Control &c : p.controls)
-        if (c.kind == Kind::Button && c.rect.y + c.rect.h > bottom) { bottom = c.rect.y + c.rect.h; height = c.rect.h; }
-    const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, gap = dy(3), clear = 100;
-    p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - height - gap - y }, Role::Plain, {} });
-    p.controls.push_back({ IDC_BUTTON_CLEAR_HISTORY, Kind::Button, russian ? "Очистить" : "Clear",
-                           { x + w - clear, bottom - height, clear, height }, Role::Plain, {} });
+        if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
+    const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, broom = 22, bar = 18;
+    p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - y }, Role::Plain, {} });
+    p.controls.push_back({ IDC_BUTTON_CLEAR_HISTORY, Kind::Broom, russian ? "Очистить журнал" : "Clear history",
+                           { x + w - bar - broom, bottom - broom - 2, broom, broom }, Role::Plain, {} });
     p.width += HISTORY_WIDTH;
 }
 

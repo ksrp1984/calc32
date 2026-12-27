@@ -94,6 +94,11 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         w = f;
         break;
     }
+    case Kind::Broom:
+        w = new BroomButton(parent);
+        w->setToolTip(fromUtf8(c.text));
+        w->setAccessibleName(fromUtf8(c.text));
+        break;
     case Kind::Display: w = createDisplay(c, parent); break;
     case Kind::Label:
     case Kind::Indicator: {
@@ -117,16 +122,33 @@ void MainWindow::buildForm(Form form, const calc32::Page &page)
     if (form == Form::Statistics) { openStatistics(page); return; }
 
     m_controls.clear();
+    delete m_corner;
     auto *contents = new QWidget;
+    int right = 0;                                              // of the controls: the broom ends there too
+    for (const calc32::Control &c : page.controls) right = qMax(right, c.rect.x + c.rect.w);
     for (const calc32::Control &c : page.controls) {
         QWidget *w = createControl(c, contents);
         if (c.id != IDC_STATIC) m_controls.insert(c.id, w);
+        if (c.kind == Kind::Broom && !menuBar()->isNativeMenuBar()) putIntoMenuBar(w, page.width - right);
     }
     contents->setFixedSize(page.width, page.height);
     setCentralWidget(contents);                                 // deletes the old one
     setWindowTitle(fromUtf8(page.title));
     layout()->setSizeConstraint(QLayout::SetFixedSize);
     setFocus();
+}
+
+// To the right end of the menu bar, which must not become higher
+void MainWindow::putIntoMenuBar(QWidget *w, int margin)
+{
+    m_corner = new QWidget(menuBar());
+    auto *row = new QHBoxLayout(m_corner);
+    row->setContentsMargins(0, 0, margin, 0);
+    row->addWidget(w);
+    const int height = QFontMetrics(menuBar()->font()).height();
+    w->setFixedSize(height + 4, height);
+    menuBar()->setCornerWidget(m_corner);
+    m_corner->show();
 }
 
 void MainWindow::openStatistics(const calc32::Page &page)

@@ -2,6 +2,7 @@
 
 * The expression is in small letters, the result below it in large ones; the newest is at the top.
 * A double click brings the result back to the display with all its digits.
+* The broom in the menu bar clears the list.
 * The panel is closed by default, the choice is saved. The last 100 calculations are kept until the program is closed;
   nothing is written to disk.
 

@@ -112,3 +112,35 @@ void HistoryList::setLines(const QStringList &lines)
     for (int i = 0; i < count(); i++) item(i)->setToolTip(QStringLiteral("<qt>%1</qt>").arg(lines[i].toHtmlEscaped()));      // <qt>: long ones are wrapped
     scrollToTop();
 }
+
+BroomButton::BroomButton(QWidget *parent) : QToolButton(parent)
+{
+    setAutoRaise(true);
+    setCursor(Qt::ArrowCursor);
+}
+
+void BroomButton::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    QColor color = palette().color(QPalette::Active, QPalette::WindowText);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    if (isEnabled() && underMouse()) {
+        QColor back = color;
+        back.setAlphaF(isDown() ? 0.25 : 0.12);
+        p.setBrush(back);
+        p.drawRoundedRect(rect(), 3, 3);
+    }
+    if (!isEnabled()) color.setAlphaF(0.35);
+    p.setBrush(color);
+
+    const double unit = qMin(width(), height()) / 18.5;             // the turned broom is almost 16 units high and wide
+    p.translate(width() / 2.0, height() / 2.0);
+    p.scale(unit, unit);
+    p.translate(1, -0.8);                                           // its middle
+    p.rotate(40);
+    p.drawRoundedRect(QRectF(-0.8, -8.5, 1.6, 7.7), 0.8, 0.8);      // handle
+    p.drawRoundedRect(QRectF(-2.7, -1.2, 5.4, 2), 0.6, 0.6);        // binding
+    for (int i = -1; i <= 1; i++)                                   // bristles
+        p.drawPolygon(QPolygonF({ { i * 1.8 - 0.75, 1.6 }, { i * 1.8 + 0.75, 1.6 }, { i * 3.1 + 1.3, 7.5 }, { i * 3.1 - 1.3, 7.5 } }));
+}

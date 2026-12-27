@@ -306,6 +306,22 @@ private slots:
             QCOMPARE(list->count(), 1);
             QCOMPARE(list->item(0)->text(), QStringLiteral("12 + 30 =\n42"));
 
+            QWidget *broom = w->control(calc32::IDC_BUTTON_CLEAR_HISTORY);
+            const QRect place(broom->mapTo(w, QPoint(0, 0)), broom->size());
+            QVERIFY(broom->isVisible() && broom->isEnabled());
+            QVERIFY(w->menuBar()->geometry().contains(place));      // in the menu bar, above the list, not over the menus
+            QCOMPARE(place.right(), QRect(list->mapTo(w, QPoint(0, 0)), list->size()).right());
+            for (const QAction *a : w->menuBar()->actions()) QVERIFY(!w->menuBar()->actionGeometry(const_cast<QAction *>(a)).intersects(place));
+            QCOMPARE(broom->toolTip(), QStringLiteral("Очистить журнал"));
+            const QImage drawn = broom->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            int ink = 0;                                            // the picture is there and does not touch the edges
+            for (int y = 0; y < drawn.height(); y++) for (int x = 0; x < drawn.width(); x++) {
+                const bool differs = qAbs(qGray(drawn.pixel(x, y)) - qGray(drawn.pixel(0, 0))) > 60;
+                ink += differs;
+                QVERIFY(!differs || (x > 0 && y > 0 && x < drawn.width() - 1 && y < drawn.height() - 1));
+            }
+            QVERIFY(ink > 20);
+
             for (int i = 0; i < 8; i++) { QTest::keyClicks(w, QStringLiteral("1/3")); QTest::keyClick(w, Qt::Key_Return); }
             QCOMPARE(list->count(), 9);
             QCoreApplication::processEvents();                      // the list is laid out later
@@ -325,9 +341,13 @@ private slots:
 
             QTest::mouseClick(w->control(calc32::IDC_BUTTON_CLEAR_HISTORY), Qt::LeftButton);
             QCOMPARE(list->count(), 0);
+            QVERIFY(!broom->isEnabled());
+            QVERIFY(!broom->hasFocus());
             QTest::keyClick(w, Qt::Key_H, Qt::ControlModifier);
             QCoreApplication::processEvents();
             QCOMPARE(w->size(), closed);
+            QVERIFY(!w->control(calc32::IDC_BUTTON_CLEAR_HISTORY));
+            QVERIFY(!w->menuBar()->cornerWidget() || !w->menuBar()->cornerWidget()->isVisible());
             QCOMPARE(lcd(), QStringLiteral("43,"));
         }
     }

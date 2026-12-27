@@ -474,7 +474,7 @@ TEST_CASE("history panel")
 
     c.press(IDC_BUTTON_CLEAR_HISTORY);
     CHECK(lines().empty());
-    CHECK(!c.enabled(IDC_BUTTON_CLEAR_HISTORY));
+    CHECK(!c.enabled(IDC_BUTTON_CLEAR_HISTORY));            // nothing to clear
     CHECK(c.lcd() == "100");
 
     Calculator again(LAYOUT_STANDARD, { { "history", "true" } });
@@ -528,7 +528,8 @@ TEST_CASE("layout")
         core_reset();
         core_set_layout(layout);
         if (hex) core_press(IDC_RADIO_HEX);
-        const Page main = mainPage(layout, russian, false), wide = mainPage(layout, russian, true);
+        const Page main = mainPage(layout, russian, false);
+        Page wide = mainPage(layout, russian, true);
         // the history does not move anything
         CHECK(wide.height == main.height);
         CHECK(wide.width > main.width);
@@ -538,6 +539,19 @@ TEST_CASE("layout")
             CHECK((a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h));
         }
         for (size_t i = main.controls.size(); i < wide.controls.size(); i++) CHECK(wide.controls[i].rect.x >= main.width);
+        // the list is as high as everything to the left of it; the broom belongs to the menu bar, its place is in the list
+        const Control &list = wide.controls[main.controls.size()], broom = wide.controls.back();
+        REQUIRE(list.kind == Kind::History);
+        REQUIRE(broom.kind == Kind::Broom);
+        CHECK(broom.text == (russian ? "Очистить журнал" : "Clear history"));
+        int bottom = 0;
+        for (const Control &c : main.controls) if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
+        CHECK(list.rect.y + list.rect.h == bottom);
+        CHECK(broom.rect.x > list.rect.x);
+        CHECK(broom.rect.x + broom.rect.w < list.rect.x + list.rect.w);
+        CHECK(broom.rect.y > list.rect.y);
+        CHECK(broom.rect.y + broom.rect.h < bottom);
+        wide.controls.pop_back();
         for (const Page &page : { main, wide, statisticsPage(russian) }) {
             std::vector<Control> shown;
             for (const Control &c : page.controls) {
