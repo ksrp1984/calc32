@@ -333,6 +333,7 @@ private slots:
             QWidget *broom = w->control(calc32::IDC_BUTTON_CLEAR_HISTORY);
             const QRect place(broom->mapTo(w, QPoint(0, 0)), broom->size());
             QVERIFY(broom->isVisible() && broom->isEnabled());
+            QCOMPARE(place.bottom(), w->menuBar()->geometry().bottom());        // next to the list, not to the title of the window
             QVERIFY(w->menuBar()->geometry().contains(place));      // in the menu bar, above the list, not over the menus
             QCOMPARE(place.right(), QRect(list->mapTo(w, QPoint(0, 0)), list->size()).right());
             for (const QAction *a : w->menuBar()->actions()) QVERIFY(!w->menuBar()->actionGeometry(const_cast<QAction *>(a)).intersects(place));
@@ -373,6 +374,109 @@ private slots:
             QVERIFY(!w->control(calc32::IDC_BUTTON_CLEAR_HISTORY));
             QVERIFY(!w->menuBar()->cornerWidget() || !w->menuBar()->cornerWidget()->isVisible());
             QCOMPARE(lcd(), QStringLiteral("43,"));
+        }
+    }
+
+    // KDE has a font of its own for lists and for menus, and sets it after ours: 11 pixels were drawn, but 13 measured
+    void fontsOfTheDesktop()
+    {
+        open(LAYOUT_SCIENTIFIC, true);
+        const QFont lists = QApplication::font("QAbstractItemView"), menus = QApplication::font("QMenuBar");
+        QFont large = QApplication::font();
+        large.setPixelSize(16);
+        QApplication::setFont(large, "QAbstractItemView");
+        QApplication::setFont(large, "QMenuBar");
+        triggerMenu(QStringLiteral("Журнал"));
+        click(QStringLiteral("2 + 3 = 1 / 3 = / 3 ="));
+        QCoreApplication::processEvents();
+        auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+        const int newest = list->visualItemRect(list->item(0)).height(), simple = list->visualItemRect(list->item(2)).height();
+        const int font = QFontInfo(list->font()).pixelSize();
+        QWidget *broom = w->control(calc32::IDC_BUTTON_CLEAR_HISTORY);
+        const int bottom = broom->mapTo(w, QPoint(0, broom->height() - 1)).y(), bar = w->menuBar()->geometry().bottom();
+        QApplication::setFont(lists, "QAbstractItemView");
+        QApplication::setFont(menus, "QMenuBar");
+        QCOMPARE(font, QFontInfo(QApplication::font()).pixelSize());
+        QVERIFY2(newest <= simple, qPrintable(QStringLiteral("%1 %2").arg(newest).arg(simple)));        // 0,33333333333333333333333333333333 / 3 =
+        QCOMPARE(bottom, bar);
+    }
+
+    // the result of the chosen entry is copied, with Ctrl+C and with the menu; the highlight shows what
+    void copyFromHistory()
+    {
+        for (int l = 0; l < 3; l++) {
+            open(l, true);
+            triggerMenu(QStringLiteral("Журнал"));
+            auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            auto place = [&](int i) { return list->visualItemRect(list->item(i)).center(); };
+            auto copied = [&] { QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier); return QGuiApplication::clipboard()->text(); };
+            click(QStringLiteral("1 / 3 = 5 0 0 0 * 5 0 0 0 = 2 + 5 ="));
+            QCoreApplication::processEvents();
+            QCOMPARE(list->count(), 3);
+            QCOMPARE(copied(), QStringLiteral("7"));
+            const QString grouped = list->item(1)->text().section(QLatin1Char('\n'), 1, 1);
+
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(2));
+            QCOMPARE(copied(), QStringLiteral("0,") + QString(32, QLatin1Char('3')));
+            QCOMPARE(lcd(), QStringLiteral("7,"));              // the number on the display stays
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(1));
+            QCOMPARE(copied(), grouped);
+
+            // of the display and the history only one is highlighted
+            QTest::mouseDClick(number, Qt::LeftButton);
+            QCOMPARE(copied(), QStringLiteral("7"));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(1));
+            QVERIFY(!number->hasSelectedText());
+            QCOMPARE(copied(), grouped);
+
+            QTest::mousePress(number, Qt::RightButton);         // before the menu of the display
+            QCOMPARE(copied(), QStringLiteral("7"));
+            QTest::mouseRelease(number, Qt::RightButton);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(1));
+            triggerMenu(QStringLiteral("Строка выражения"));
+            QCoreApplication::processEvents();
+            QCOMPARE(copied(), QStringLiteral("7"));            // the window was built again
+            list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(1));
+            QCOMPARE(copied(), grouped);
+            QTest::mousePress(expression(), Qt::RightButton);
+            QCOMPARE(copied(), QStringLiteral("7"));
+            QTest::mouseRelease(expression(), Qt::RightButton);
+
+            // the menu: of the entry under the mouse
+            auto rightClick = [&](const QPoint &p) {
+                QTest::mousePress(list->viewport(), Qt::RightButton, {}, p);
+                QContextMenuEvent e(QContextMenuEvent::Mouse, p, list->viewport()->mapToGlobal(p));
+                QApplication::sendEvent(list->viewport(), &e);
+                QTest::mouseRelease(list->viewport(), Qt::RightButton, {}, p);
+                return qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            };
+            QMenu *m = rightClick(place(2));
+            QVERIFY(m && m->actions().size() == 1);
+            QVERIFY(m->actions()[0]->text().contains(QStringLiteral("опировать")));
+            m->actions()[0]->trigger();
+            m->close();
+            QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("0,") + QString(32, QLatin1Char('3')));
+            QCoreApplication::processEvents();
+            QVERIFY(!rightClick(QPoint(20, list->viewport()->height() - 3)));       // no entry there
+
+            // the calculation goes on: Ctrl+C copies the display again
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(2));
+            QTest::keyClicks(w, QStringLiteral("42"));
+            QCOMPARE(list->selectedItems().size(), 0);
+            QCOMPARE(copied(), QStringLiteral("42"));
+            QTest::keyClick(w, Qt::Key_V, Qt::ControlModifier);
+            QCOMPARE(lcd(), QStringLiteral("42,"));
+            QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, place(1));
+            QCOMPARE(copied(), grouped);
+
+            if (l != LAYOUT_SCIENTIFIC) continue;               // a long number is one number, not two lines
+            click(QStringLiteral("hex 0 not bin or 1 ="));
+            QCoreApplication::processEvents();
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place(0));
+            QCOMPARE(copied(), QString(64, QLatin1Char('1')));
         }
     }
 

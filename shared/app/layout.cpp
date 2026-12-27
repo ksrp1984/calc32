@@ -144,7 +144,7 @@ static void addHistory(Page &p, bool russian)
     for (const Control &c : p.controls)
         if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
     const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, broom = 22, bar = 18;
-    p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - y }, Role::Plain, {} });
+    p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - y }, Role::Plain, { displayMenu(russian).front() } });       // Copy
     p.controls.push_back({ IDC_BUTTON_CLEAR_HISTORY, Kind::Broom, russian ? "Очистить журнал" : "Clear history",
                            { x + w - bar - broom, bottom - broom - 2, broom, broom }, Role::Plain, {} });
     p.width += HISTORY_WIDTH;

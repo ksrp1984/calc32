@@ -41,7 +41,7 @@ protected:
 private:
     QWidget *createControl(const calc32::Control &c, QWidget *parent);
     QLabel  *createDisplay(const calc32::Control &c, QWidget *parent);
-    void putIntoMenuBar(QWidget *w, int margin);
+    void placeBroom();
     void openStatistics(const calc32::Page &page);
     void fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, bool exclusive);
     void addExpression(QLabel *number, const std::vector<calc32::Menu> &menu);
@@ -59,6 +59,7 @@ private:
     QHash<int, QWidget *> m_statControls;       // of the statistics window, while it is open
     QHash<int, QAction *> m_actions;
     QPointer<QDialog> m_stat;
-    QPointer<QWidget> m_corner;                 // of the menu bar
+    QPointer<QWidget> m_broom;                                  // in the menu bar
+    int m_broomMargin = 0;
     QPointer<QLabel> m_expression;              // the line above the number, if it is shown
 };

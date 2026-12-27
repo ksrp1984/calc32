@@ -90,7 +90,7 @@ public:
     virtual bool ask(const std::string &title, const std::string &text,
                      const std::string &yes, const std::string &no) = 0;    // true: the user chose yes
     virtual void restart() = 0;                                     // close the window as the user would and start the program again
-    virtual std::string selectedText() const = 0;                   // the part of the number selected with the mouse
+    virtual std::string selectedText() const = 0;                   // with the mouse: a part of the number, or a result in the history
     virtual int selectedRow() const = 0;                            // of the statistics list; -1: none
 };
 

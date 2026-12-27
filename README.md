@@ -15,7 +15,8 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 * Light, dark and classic themes (`Options -> Theme`)
 * Constants in a menu: speed of light (c), Planck constant (h) and others, CODATA 2022, SI units (scientific mode)
 * A line above the number shows all that has been typed, such as `((2 + 3) + 4) * 2` (`Options -> Expression line`, Ctrl+E)
-* History of calculations in a panel on the right (`Options -> History`, Ctrl+H); a double click brings a result back
+* History of calculations in a panel on the right (`Options -> History`, Ctrl+H); a double click brings a result back,
+  Ctrl+C or the right button copies it
 * Scale from 100% to 200% (`Options -> Scale`), on top of the scale of the system
 * Keyboard input; select and copy the whole number or any part of it
 * English and Russian interface, following the system or chosen in `Options -> Language`

@@ -426,6 +426,12 @@ TEST_CASE("clipboard")
             CHECK(control.menu[0].id == IDM_EDIT_COPY);
             CHECK(control.menu[1].id == IDM_EDIT_PASTE);
         }
+    c.choose("Журнал");
+    for (const Control &control : c.window.main.controls)
+        if (control.kind == Kind::History) {
+            REQUIRE(control.menu.size() == 1);
+            CHECK(control.menu[0].id == IDM_EDIT_COPY);
+        }
 }
 
 TEST_CASE("unit conversion")

@@ -67,6 +67,7 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
     m_expression->setIndent(0);                                 // otherwise Qt adds one, because the thin line is a border
     m_expression->setGeometry(number->margin() + 1, 1, field.width() - 2 * number->margin() - 2, height);
     m_expression->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_expression->installEventFilter(this);
     connect(m_expression, &QWidget::customContextMenuRequested, this,
             [this, menu](const QPoint &pos) { displayMenu(menu, m_expression->mapToGlobal(pos)); });
 
@@ -109,6 +110,13 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         auto *list = new HistoryList(parent);
         connect(list, &QListWidget::itemDoubleClicked, this,
                 [this, id, list](QListWidgetItem *item) { if (m_events) m_events->choose(id, list->row(item)); });
+        // only one of them is highlighted, for the display see eventFilter
+        connect(list, &QListWidget::itemPressed, this, [this] { qobject_cast<QLabel *>(control(IDC_TEXT_OUTPUT))->setSelection(0, 0); });
+        list->setContextMenuPolicy(Qt::CustomContextMenu);
+        const std::vector<calc32::Menu> menu = c.menu;
+        connect(list, &QWidget::customContextMenuRequested, this, [this, list, menu](const QPoint &pos) {
+            if (list->itemAt(pos)) displayMenu(menu, list->viewport()->mapToGlobal(pos));
+        });
         w = list;
         break;
     }
@@ -148,33 +156,34 @@ void MainWindow::buildForm(Form form, const calc32::Page &page)
     if (form == Form::Statistics) { openStatistics(page); return; }
 
     m_controls.clear();
-    delete m_corner;
+    delete m_broom;
     auto *contents = new QWidget;
     int right = 0;                                              // of the controls: the broom ends there too
     for (const calc32::Control &c : page.controls) right = qMax(right, c.rect.x + c.rect.w);
     for (const calc32::Control &c : page.controls) {
         QWidget *w = createControl(c, contents);
         if (c.id != IDC_STATIC) m_controls.insert(c.id, w);
-        if (c.kind == Kind::Broom && !menuBar()->isNativeMenuBar()) putIntoMenuBar(w, page.width - right);
+        if (c.kind != Kind::Broom || menuBar()->isNativeMenuBar()) continue;
+        const int height = QFontMetrics(menuBar()->font()).height();
+        w->setParent(menuBar());
+        w->setFixedSize(height + 4, height);
+        w->show();
+        m_broom = w;
+        m_broomMargin = page.width - right;
+        menuBar()->installEventFilter(this);                    // placeBroom
     }
     contents->setFixedSize(page.width, page.height);
     setCentralWidget(contents);                                 // deletes the old one
     setWindowTitle(fromUtf8(page.title));
     layout()->setSizeConstraint(QLayout::SetFixedSize);
+    placeBroom();
     setFocus();
 }
 
-// To the right end of the menu bar, which must not become higher
-void MainWindow::putIntoMenuBar(QWidget *w, int margin)
+// To the right end of the menu bar, close to the history
+void MainWindow::placeBroom()
 {
-    m_corner = new QWidget(menuBar());
-    auto *row = new QHBoxLayout(m_corner);
-    row->setContentsMargins(0, 0, margin, 0);
-    row->addWidget(w);
-    const int height = QFontMetrics(menuBar()->font()).height();
-    w->setFixedSize(height + 4, height);
-    menuBar()->setCornerWidget(m_corner);
-    m_corner->show();
+    if (m_broom) m_broom->move(menuBar()->width() - m_broomMargin - m_broom->width(), menuBar()->height() - m_broom->height());
 }
 
 void MainWindow::openStatistics(const calc32::Page &page)
@@ -301,6 +310,7 @@ void MainWindow::setDisplay(const QString &text)
     if (lcd->text() == text) return;                            // do not lose the selection
     lcd->setText(text);
     lcd->setSelection(0, 0);                                    // the old selection does not apply to the new number
+    if (auto *history = centralWidget()->findChild<HistoryList *>()) history->clearSelection();
     fitDisplayFont();
 }
 
@@ -359,7 +369,9 @@ void MainWindow::restart()
 
 std::string MainWindow::selectedText() const
 {
-    return qobject_cast<QLabel *>(control(IDC_TEXT_OUTPUT))->selectedText().toStdString();
+    const QString part = qobject_cast<QLabel *>(control(IDC_TEXT_OUTPUT))->selectedText();
+    auto *history = centralWidget()->findChild<HistoryList *>();
+    return (part.isEmpty() && history ? history->selectedResult() : part).toStdString();
 }
 
 int MainWindow::selectedRow() const
@@ -372,6 +384,12 @@ int MainWindow::selectedRow() const
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == menuBar()) {
+        if (e->type() == QEvent::Resize) placeBroom();
+        return false;
+    }
+    if (e->type() == QEvent::MouseButtonPress)                  // the display is chosen now
+        if (auto *history = centralWidget()->findChild<HistoryList *>()) history->clearSelection();
     // a double click selects the whole number, not just the part before the separator
     if (e->type() == QEvent::MouseButtonDblClick && o == control(IDC_TEXT_OUTPUT)) {
         auto *lcd = static_cast<QLabel *>(o);

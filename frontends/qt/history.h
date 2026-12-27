@@ -8,6 +8,7 @@ class HistoryList : public QListWidget
     Q_OBJECT
 public:
     explicit HistoryList(QWidget *parent = nullptr);
+    QString selectedResult() const;
     void setLines(const QStringList &lines);        // "expression\nresult", the newest first
 };
 

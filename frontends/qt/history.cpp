@@ -7,7 +7,6 @@ const int MARGIN = 6, RESULT_FONT = 17, RESULT_FONT_MIN = 11, EXPRESSION_LINES =
 class Delegate : public QStyledItemDelegate
 {
     static QString expression(const QModelIndex &i) { return i.data().toString().section(QLatin1Char('\n'), 0, 0); }
-    static QString result(const QModelIndex &i)     { return i.data().toString().section(QLatin1Char('\n'), 1, 1); }
 
     static QStringList wrap(const QString &text, const QFont &font, int width, int maxLines,
                             QTextOption::WrapMode mode = QTextOption::WrapAtWordBoundaryOrAnywhere)
@@ -54,6 +53,7 @@ class Delegate : public QStyledItemDelegate
     }
 
 public:
+    static QString result(const QModelIndex &i)     { return i.data().toString().section(QLatin1Char('\n'), 1, 1); }
     using QStyledItemDelegate::QStyledItemDelegate;
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -95,10 +95,17 @@ public:
 HistoryList::HistoryList(QWidget *parent) : QListWidget(parent)
 {
     setItemDelegate(new Delegate(this));
+    setFont(QApplication::font());                                  // a desktop may have another one for lists, which is not drawn
     setFocusPolicy(Qt::NoFocus);                                    // the keys belong to the calculator
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     setResizeMode(QListView::Adjust);                               // the width changes when the scroll bar appears
+}
+
+QString HistoryList::selectedResult() const
+{
+    const QModelIndexList chosen = selectedIndexes();
+    return chosen.isEmpty() ? QString() : Delegate::result(chosen.first());
 }
 
 void HistoryList::setLines(const QStringList &lines)
