@@ -1,5 +1,6 @@
 // Calculations checked against known answers.
 #include "catch_amalgamated.hpp"
+#include "conv_table.h"
 #include "keys.h"
 #include <clocale>
 #include <cmath>
@@ -341,7 +342,7 @@ TEST_CASE("100,000 random key presses")
         else if (r == 1) core_set_grouping(rnd(2));
         else if (r == 2) core_stat_open(rnd(2));
         else if (r == 3) {
-            const int category = rnd(13), from = rnd(4), to = rnd(4);
+            const int category = rnd(int(conv_table_len)), from = rnd(4), to = rnd(4);
             core_convert(category, from, to);
         }
         else if (r < 200) core_press(IDC_BUTTON_7 + rnd(14));

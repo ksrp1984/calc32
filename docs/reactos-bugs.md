@@ -24,4 +24,25 @@ Calc32 1.0 had this bug too; it was found by comparing with the Windows XP calcu
 
 The last two come from the limits of `double` rather than from a mistake in the code.
 
+## Unit conversion
+
+| Unit | ReactOS | Calc32 |
+|---|---|---|
+| kilowatt hour | 3600 J | 3600000 J |
+| square millimeter | 1000000 m² | 0.000001 m² |
+| square shaku, to and from m² | two different sizes | (10/33)² m² |
+| tsubo | 1.09 m² | 400/121 = 3.31 m² |
+| to | 18040 l | 24010/1331 = 18.04 l |
+| gou | 0.1809 l | 2401/13310 = 0.1804 l |
+| baht (weight) | 12.244 g | 15 g |
+| nutrition calorie | 4.182 J | 4184 J (1 kcal) |
+| Thai va and the other lengths of its system | 2.032 m, 80 inches | 2 m, metric since 1923 |
+
+Rounded or old values replaced by the exact ones: astronomical unit, parsec, electronvolt, BTU, psi, millimeter of mercury,
+cubic foot and yard, US bushel, oil barrel, foot per hour, danbo, jeongbo.
+
+The currencies are left out. They were the ones replaced by the euro, at the official fixed rates, two of them written
+wrongly (drachma, lats). `test_units` compares every unit with its definition; the original table is kept in
+`tests/reactos-engine` for the recording.
+
 Setting `calc_fixes = 0` brings back the original behaviour of the button logic; `test_golden` runs this way.

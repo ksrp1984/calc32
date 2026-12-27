@@ -126,7 +126,8 @@ endif()
 
 # The same button logic with the original ReactOS engine (double)
 set(REF tests/reactos-engine)
-add_library(calcref STATIC ${CORE} ${REF}/rpn_ieee.c ${REF}/fun_ieee.c ${REF}/utl_ieee.c ${REF}/compat/compat.c)
+# conv_table.c as it was: the recording has its currencies and mistakes
+add_library(calcref STATIC shared/core/calc_core.cpp ${REF}/conv_table.c ${REF}/rpn_ieee.c ${REF}/fun_ieee.c ${REF}/utl_ieee.c ${REF}/compat/compat.c)
 target_include_directories(calcref PUBLIC shared/core PRIVATE ${REF} ${REF}/compat)
 include(CheckIncludeFile)
 check_include_file(malloc.h HAVE_MALLOC_H)           # the original includes it; macOS does not have it
@@ -168,6 +169,7 @@ endfunction()
 
 calc_test(test_core calccore catch2)
 calc_test(test_logic calccore catch2)
+calc_test(test_units calccore catch2)
 calc_test(test_golden calcref catch2)
 calc_test(test_app calcapp catch2)
 calc_test(test_xp calccore catch2)

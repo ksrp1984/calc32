@@ -2,6 +2,7 @@
  * ReactOS Calc (Unit conversion engine)
  *
  * Copyright 2007-2017, Carlo Bramini
+ * Changed for Calc32: no currencies, corrected units (docs/reactos-bugs.md)
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -34,7 +35,6 @@
     ANGLE..........degrees
     AREA...........square meters
     CONSUMPTION....kilometers per liter
-    CURRENCY.......Euro
     ENERGY.........joule
     LENGTHS........meters
     POWER..........Watt
@@ -79,9 +79,9 @@ static const conv_t conv_ANGLE[] = {
     1 acre us ............. = 4840*(36/39.37)^2 m = 6272640/1549.9969 m
     1 are ................. = 100 mq
     1 chou ................ = 108000*(10/33)^2 mq
-    1 danbo ............... = 991.74 mq
+    1 danbo ............... = 300 pyeong = 120000/121 mq
     1 ha .................. = 10000 mq
-    1 jeongbo ............. = 9917.4 mq
+    1 jeongbo ............. = 3000 pyeong = 1200000/121 mq
     1 morgen hungary ...... = 5754.642 mq
     1 mu .................. = 2000/3 mq
     1 ping ................ =
@@ -104,7 +104,7 @@ static const conv_t conv_ANGLE[] = {
     1 square va ........... = 4 mq
     1 square yard ......... = 0,83612736 mq
     1 tan ................. = 10800*(10/33)^2 mq
-    1 tsubo ............... = 36*(10/33)^2 mq
+    1 tsubo ............... = 36*(10/33)^2 = 400/121 mq
 */
 static const conv_t conv_AREA[] = {
     DECLARE_CONV_UNIT(AREA, ACRES,                  "$*4046,8564224",    "$/4046,8564224")
@@ -114,9 +114,9 @@ static const conv_t conv_AREA[] = {
     DECLARE_CONV_UNIT(AREA, ACRES_SCOTS,            "$*5000",            "$/5000")
     DECLARE_CONV_UNIT(AREA, ARES,                   "$*100",             "$/100")
     DECLARE_CONV_UNIT(AREA, CHOU,                   "$*10800000/1089",   "$*1089/10800000")
-    DECLARE_CONV_UNIT(AREA, DANBO,                  "$*991.74",          "$/991.74")
+    DECLARE_CONV_UNIT(AREA, DANBO,                  "$*120000/121",          "$*121/120000")
     DECLARE_CONV_UNIT(AREA, HECTARES,               "$*10000",           "$/10000")
-    DECLARE_CONV_UNIT(AREA, JEONGBO,                "$*9917.4",          "$/9917.4")
+    DECLARE_CONV_UNIT(AREA, JEONGBO,                "$*1200000/121",          "$*121/1200000")
 //    DECLARE_CONV_UNIT(AREA, MORGEN_HUNGARY,         "$", "$")
     DECLARE_CONV_UNIT(AREA, MU,                     "$*(2000/3)",        "$/(2000/3)")
 //    DECLARE_CONV_UNIT(AREA, PING,                   "$", "$")
@@ -134,13 +134,13 @@ static const conv_t conv_AREA[] = {
 //    DECLARE_CONV_UNIT(AREA, SQUARE_LAR,             "$", "$")
     DECLARE_CONV_UNIT(AREA, SQUARE_METER,           "$",                 "$")
     DECLARE_CONV_UNIT(AREA, SQUARE_MILES,           "$*2589988.110336",  "$/2589988.110336")
-    DECLARE_CONV_UNIT(AREA, SQUARE_MILLIMETERS,     "$*1000000",         "$/1000000")
-    DECLARE_CONV_UNIT(AREA, SQUARE_SHAKU,           "$*100/1089",        "$/1089*100")
+    DECLARE_CONV_UNIT(AREA, SQUARE_MILLIMETERS,     "$/1000000",         "$*1000000")
+    DECLARE_CONV_UNIT(AREA, SQUARE_SHAKU,           "$*100/1089",        "$*1089/100")
 //    DECLARE_CONV_UNIT(AREA, SQUARE_TSUEN,           "$", "$")
     DECLARE_CONV_UNIT(AREA, SQUARE_VA,              "$*4",               "$/4")
     DECLARE_CONV_UNIT(AREA, SQUARE_YARD,            "$*0,83612736",      "$/0,83612736")
     DECLARE_CONV_UNIT(AREA, TAN,                    "$*1080000/1089",    "$*1089/1080000")
-    DECLARE_CONV_UNIT(AREA, TSUBO,                  "$*1188/1089",       "$*1089/1188")
+    DECLARE_CONV_UNIT(AREA, TSUBO,                  "$*400/121",       "$*121/400")
     DECLARE_CONV_END
 };
 
@@ -157,62 +157,38 @@ static const conv_t conv_CONSUMPTION[] = {
     DECLARE_CONV_END
 };
 
-static const conv_t conv_CURRENCY[] = {
-    DECLARE_CONV_UNIT(CURRENCY, AUSTRIAN_SCHILLING, "$/13,7603", "$*13,7603")
-    DECLARE_CONV_UNIT(CURRENCY, BELGIAN_FRANC,      "$/40,3399", "$*40,3399")
-    DECLARE_CONV_UNIT(CURRENCY, CYPRIOT_POUND,      "$/0,585274","$*0,585274")
-    DECLARE_CONV_UNIT(CURRENCY, DEUTSCHE_MARK,      "$/1,95583", "$*1,95583")
-    DECLARE_CONV_UNIT(CURRENCY, DUTCH_GUILDER,      "$/2,20371", "$*2,20371")
-    DECLARE_CONV_UNIT(CURRENCY, ESTONIAN_KROON,     "$/15,6466", "$*15,6466")
-    DECLARE_CONV_UNIT(CURRENCY, EURO,               "$",         "$")
-    DECLARE_CONV_UNIT(CURRENCY, FINNISH_MARKKA,     "$/5,94573", "$*5,94573")
-    DECLARE_CONV_UNIT(CURRENCY, FRENCH_FRANC,       "$/6,55957", "$*6,55957")
-    DECLARE_CONV_UNIT(CURRENCY, GREEK_DRACHMA,      "$/340,751", "$*340,751")
-    DECLARE_CONV_UNIT(CURRENCY, IRISH_POUND,        "$/0,787564","$*0,787564")
-    DECLARE_CONV_UNIT(CURRENCY, ITALIAN_LIRA,       "$/1936.27", "$*1936.27")
-    DECLARE_CONV_UNIT(CURRENCY, LATVIAN_LATS,       "$/0,7028",  "$*0,7028")
-    DECLARE_CONV_UNIT(CURRENCY, LITHUANIAN_LITAS,   "$/3,45280", "$*3,45280")
-    DECLARE_CONV_UNIT(CURRENCY, LUXEMBOURG_FRANC,   "$/40,3399", "$*40,3399")
-    DECLARE_CONV_UNIT(CURRENCY, MALTESE_LIRA,       "$/0.42930", "$*0.42930")
-    DECLARE_CONV_UNIT(CURRENCY, PORTUGUESE_ESCUDO,  "$/200,482", "$*200,482")
-    DECLARE_CONV_UNIT(CURRENCY, SLOVAK_KORUNA,      "$/30,126",  "$*30,126")
-    DECLARE_CONV_UNIT(CURRENCY, SLOVENIAN_TOLAR,    "$/239,640", "$*239,640")
-    DECLARE_CONV_UNIT(CURRENCY, SPANISH_PESETA,     "$/166,386", "$*166,386")
-    DECLARE_CONV_END
-};
-
 /*
     1 cal15 .... = 4.1855 J
-    1 BTU ...... = 1055.056 J
+    1 BTU ...... = 1055.05585262 J
     1 ERG ...... = 0.0000001 J
-    1 eV ....... = 0.000000000000000000160217653 J
+    1 eV ....... = 0.0000000000000000001602176634 J (exact since 2019)
     1 Foot-Pound = 1.3558179483314004 J
     1 IT calorie = 4.1868 J
     1 KCa ...... = 4186.8 J
     1 KJ ....... = 1000 J
-    1 KWh ...... = 3600 J
-    1 IUNS ..... = 4.182 J
+    1 KWh ...... = 3600000 J
+    1 nutrition  = 1000 calth = 4184 J (what food labels call a calorie)
     1 calth .... = 4.184 J
 */
 static const conv_t conv_ENERGY[] = {
     DECLARE_CONV_UNIT(ENERGY, 15_C_CALORIES,        "$*4.1855",   "$/4.1855")
-    DECLARE_CONV_UNIT(ENERGY, BTUS,                 "$*1055.056", "$/1055.056")
+    DECLARE_CONV_UNIT(ENERGY, BTUS,                 "$*1055.05585262", "$/1055.05585262")
     DECLARE_CONV_UNIT(ENERGY, ERGS,                 "$*.0000001", "$/.0000001")
-    DECLARE_CONV_UNIT(ENERGY, EVS,                  "$*1.60217653/1X19", "$/1.60217653*1X19")
+    DECLARE_CONV_UNIT(ENERGY, EVS,                  "$*1.602176634/1X19", "$/1.602176634*1X19")
     DECLARE_CONV_UNIT(ENERGY, FOOT_POUNDS,          "$*1.3558179483314004",   "$/1.3558179483314004")
     DECLARE_CONV_UNIT(ENERGY, IT_CALORIES,          "$*4.1868",   "$/4.1868")
     DECLARE_CONV_UNIT(ENERGY, IT_KILOCALORIES,      "$*4186.8",   "$/4186.8")
     DECLARE_CONV_UNIT(ENERGY, JOULES,               "$",          "$")
     DECLARE_CONV_UNIT(ENERGY, KILOJOULES,           "$*1000",     "$/1000")
-    DECLARE_CONV_UNIT(ENERGY, KILOWATT_HOURS,       "$*3600",     "$/3600")
-    DECLARE_CONV_UNIT(ENERGY, NUTRITION_CALORIES,   "$*4.182",    "$/4.182")
+    DECLARE_CONV_UNIT(ENERGY, KILOWATT_HOURS,       "$*3600000",     "$/3600000")
+    DECLARE_CONV_UNIT(ENERGY, NUTRITION_CALORIES,   "$*4184",    "$/4184")
     DECLARE_CONV_UNIT(ENERGY, TH_CALORIES,          "$*4.184",    "$/4.184")
     DECLARE_CONV_END
 };
 
 /*
     1 angstrom ....... = 0.0000000001 m
-    1 astronomical unit= 149598000000 m
+    1 astronomical unit= 149597870700 m
     1 barleycorn ..... = 1/3 inch = 0.9144/108 m
     1 cm ............. = 1/100 m
     1 chain uk ....... = 22 yards = 22*0.9144 m
@@ -226,13 +202,13 @@ static const conv_t conv_ENERGY[] = {
     1 furlong ........ = 10 chains = 220*0.9144 m
     1 gan ............ =
     1 hand ........... = 4 inches = 0.9144/9 m
-    1 hunh ........... = 1/8 nieu = 9.144/3456 m
+    1 hunh ........... = 1/8 nieu = 1/384 m
     1 inch ........... = yard/36 = 0.9144/36 m
     1 ja ............. =
     1 jeong .......... =
-    1 kabiet ......... = 1/4 nieu = 9.144/1728 m
+    1 kabiet ......... = 1/4 nieu = 1/192 m
     1 ken ............ = 60/33 m
-    1 keub ........... = 12 nieu = 10 inch = 9.144/36 m
+    1 keub ........... = 12 nieu = 0.25 m
     1 km ............. = 1000 m
     1 lar ............ =
     1 light year ..... = 9460730472580800 m
@@ -241,26 +217,26 @@ static const conv_t conv_ENERGY[] = {
     1 mile ........... = 1760 yards = 1609.344 m
     1 millimeter ..... = 1/1000 m
     1 nautical mile .. = 1852 m
-    1 nieu ........... = 10/12 inch = 9.144/432 m
-    1 parsec ......... = 30856800000000000 m
+    1 nieu ........... = 1/48 m
+    1 parsec ......... = 648000/pi astronomical units
     1 pica ........... = yard/216 = 0.9144/216 m
     1 ri japan ....... = 129600/33 m
     1 ri korea ....... = 12960/33 m
     1 rod ............ = 5.0292 m
-    1 sawk ........... = 2 keub = 20 inch = 9.144/18 m
-    1 sen ............ = 20 va = 40.64 m
+    1 sawk ........... = 2 keub = 0.5 m
+    1 sen ............ = 20 va = 40 m
     1 shaku .......... = 10/33 m
     1 span ........... = 9 inches = 0.9144/4 m
     1 sun ............ = 1/33 m
     1 tsuen .......... =
-    1 va ............. = 4 sawk = 80 inch = 2.032 m
+    1 va ............. = 4 sawk = 2 m (Thai units are metric since 1923)
     1 yard ........... = 0.9144 m
-    1 yote ........... = 400 sen = 16256 m
+    1 yote ........... = 400 sen = 16000 m
     1 zhang .......... = 3+1/3 m = 10/3 m
 */
 static const conv_t conv_LENGTH[] = {
     DECLARE_CONV_UNIT(LENGTH, ANGSTROMS,            "$/1X10",           "$*1X10")
-    DECLARE_CONV_UNIT(LENGTH, ASTRONOMICAL_UNITS,   "$*149598000000",   "$/149598000000")
+    DECLARE_CONV_UNIT(LENGTH, ASTRONOMICAL_UNITS,   "$*149597870700",   "$/149597870700")
     DECLARE_CONV_UNIT(LENGTH, BARLEYCORNS,          "$*0.9144/108",     "$/0.9144*108")
     DECLARE_CONV_UNIT(LENGTH, CENTIMETERS,          "$/100",            "$*100")
     DECLARE_CONV_UNIT(LENGTH, CHAINS_UK,            "$*20.1168",        "$/20.1168")
@@ -274,13 +250,13 @@ static const conv_t conv_LENGTH[] = {
     DECLARE_CONV_UNIT(LENGTH, FURLONGS,             "$*201.168",        "$/201.168")
 //    DECLARE_CONV_UNIT(LENGTH, GAN,                  "$", "$")
     DECLARE_CONV_UNIT(LENGTH, HANDS,                "$*0,1016",         "$/0,1016")
-    DECLARE_CONV_UNIT(LENGTH, HUNH,                 "$*9.144/3456",     "$/9.144*3456")
+    DECLARE_CONV_UNIT(LENGTH, HUNH,                 "$/384",     "$*384")
     DECLARE_CONV_UNIT(LENGTH, INCHES,               "$*0.0254",         "$/0.0254")
 //    DECLARE_CONV_UNIT(LENGTH, JA,                   "$", "$")
 //    DECLARE_CONV_UNIT(LENGTH, JEONG,                "$", "$")
-    DECLARE_CONV_UNIT(LENGTH, KABIET,               "$*9.144/1728",     "$/9.144*1728")
+    DECLARE_CONV_UNIT(LENGTH, KABIET,               "$/192",     "$*192")
     DECLARE_CONV_UNIT(LENGTH, KEN,                  "$*60/33",          "$*33/60")
-    DECLARE_CONV_UNIT(LENGTH, KEUB,                 "$*9.144/36",       "$/9.144*36")
+    DECLARE_CONV_UNIT(LENGTH, KEUB,                 "$/4",       "$*4")
     DECLARE_CONV_UNIT(LENGTH, KILOMETERS,           "$*1000",           "$/1000")
 //    DECLARE_CONV_UNIT(LENGTH, LAR,                  "$", "$")
     DECLARE_CONV_UNIT(LENGTH, LIGHT_YEARS,          "$*9460730472580800", "$/9460730472580800")
@@ -290,35 +266,35 @@ static const conv_t conv_LENGTH[] = {
     DECLARE_CONV_UNIT(LENGTH, MILES,                "$*1609.344",       "$/1609.344")
     DECLARE_CONV_UNIT(LENGTH, MILLIMETERS,          "$/1000",           "$*1000")
     DECLARE_CONV_UNIT(LENGTH, NAUTICAL_MILES,       "$*1852",           "$/1852")
-    DECLARE_CONV_UNIT(LENGTH, NIEU,                 "$*9.144/432",      "$/9.144*432")
-    DECLARE_CONV_UNIT(LENGTH, PARSECS,              "$*3.085678X16",    "$/3.085678X16")
+    DECLARE_CONV_UNIT(LENGTH, NIEU,                 "$/48",      "$*48")
+    DECLARE_CONV_UNIT(LENGTH, PARSECS,              "$*149597870700*648000/P",    "$/149597870700/648000*P")
     DECLARE_CONV_UNIT(LENGTH, PICAS,                "$*0.9144/216",     "$/0.9144*216")
     DECLARE_CONV_UNIT(LENGTH, RODS,                 "$*5.0292",         "$/5.0292")
     DECLARE_CONV_UNIT(LENGTH, RI_JAPAN,             "$*129600/33",      "$*33/129600")
     DECLARE_CONV_UNIT(LENGTH, RI_KOREA,             "$*12960/33",       "$*33/12960")
-    DECLARE_CONV_UNIT(LENGTH, SAWK,                 "$*9.144/18",       "$/9.144*18")
-    DECLARE_CONV_UNIT(LENGTH, SEN,                  "$*40.64",          "$/40.64")
+    DECLARE_CONV_UNIT(LENGTH, SAWK,                 "$/2",       "$*2")
+    DECLARE_CONV_UNIT(LENGTH, SEN,                  "$*40",          "$/40")
     DECLARE_CONV_UNIT(LENGTH, SHAKU,                "$*10/33",          "$*33/10")
     DECLARE_CONV_UNIT(LENGTH, SPAN,                 "$*0.9144/4",       "$*4/0.9144")
     DECLARE_CONV_UNIT(LENGTH, SUN,                  "$*1/33",            "$*33")
 //    DECLARE_CONV_UNIT(LENGTH, TSUEN,                "$", "$")
-    DECLARE_CONV_UNIT(LENGTH, VA,                   "$*2.032",          "$/2.032")
+    DECLARE_CONV_UNIT(LENGTH, VA,                   "$*2",          "$/2")
     DECLARE_CONV_UNIT(LENGTH, YARDS,                "$*0.9144",         "$/0.9144")
-    DECLARE_CONV_UNIT(LENGTH, YOTE,                 "$*16256",          "$/16256")
+    DECLARE_CONV_UNIT(LENGTH, YOTE,                 "$*16000",          "$/16000")
     DECLARE_CONV_UNIT(LENGTH, ZHANG,                "$/0.3",            "$*0.3")
     DECLARE_CONV_END
 };
 
 /*
-    1 BTU/min = 17.5842642 W
-    1 Foot-pound/minute = 0.02259696580552333 W
+    1 BTU/min = 1055.05585262/60 W
+    1 Foot-pound/minute = 1.3558179483314004/60 W
     1 hp = 745.69987158227022 W
     1 KW = 1000 W
     1 MW = 1000000 W
 */
 static const conv_t conv_POWER[] = {
-    DECLARE_CONV_UNIT(POWER, BTUS_PER_MINUTE, "$*17.5842642", "$/17.5842642")
-    DECLARE_CONV_UNIT(POWER, FPS_PER_MINUTE,  "$*0.02259696580552333", "$/0.02259696580552333")
+    DECLARE_CONV_UNIT(POWER, BTUS_PER_MINUTE, "$*1055.05585262/60", "$/1055.05585262*60")
+    DECLARE_CONV_UNIT(POWER, FPS_PER_MINUTE,  "$*1.3558179483314004/60", "$/1.3558179483314004*60")
     DECLARE_CONV_UNIT(POWER, HORSEPOWER,      "$*745.69987158227022", "$/745.69987158227022")
     DECLARE_CONV_UNIT(POWER, KILOWATTS,       "$*1000", "$/1000")
     DECLARE_CONV_UNIT(POWER, MEGAWATTS,       "$*1000000", "$/1000000")
@@ -331,17 +307,17 @@ static const conv_t conv_POWER[] = {
     1 BAR   = 100000 Pa
     1 hPa   = 100 Pa
     1 kPa   = 1000 Pa
-    1 mm HG = 133.322 Pa
-    1 psi   = 6894.757 Pa
+    1 mm HG = 133.322387415 Pa
+    1 psi   = 4.4482216152605 N / 0.0254^2 mq
 */
 static const conv_t conv_PRESSURE[] = {
     DECLARE_CONV_UNIT(PRESSURE, ATMOSPHERES,   "$*101325",   "$/101325")
     DECLARE_CONV_UNIT(PRESSURE, BARS,          "$*100000",   "$/100000")
     DECLARE_CONV_UNIT(PRESSURE, HECTOPASCALS,  "$*100",      "$/100")
     DECLARE_CONV_UNIT(PRESSURE, KILOPASCALS,   "$*1000",     "$/1000")
-    DECLARE_CONV_UNIT(PRESSURE, MM_OF_MERCURY, "$*133.322",  "$/133.322")
+    DECLARE_CONV_UNIT(PRESSURE, MM_OF_MERCURY, "$*133.322387415",  "$/133.322387415")
     DECLARE_CONV_UNIT(PRESSURE, PASCALS,       "$",          "$")
-    DECLARE_CONV_UNIT(PRESSURE, PSI,           "$*6894.757", "$/6894.757")
+    DECLARE_CONV_UNIT(PRESSURE, PSI,           "$*4.4482216152605/0.00064516", "$/4.4482216152605*0.00064516")
     DECLARE_CONV_END
 };
 
@@ -352,7 +328,7 @@ static const conv_t conv_PRESSURE[] = {
     1 millisecond = 0.001 s
     1 nanosecond. = 0.000000001 s
     1 minute .... = 60 s
-    1 week ...... = 669600 s
+    1 week ...... = 604800 s
 */
 static const conv_t conv_TIME[] = {
     DECLARE_CONV_UNIT(TIME, MINUTES,      "$*60",          "$/60")
@@ -382,7 +358,7 @@ static const conv_t conv_TEMPERATURE[] = {
 
 /*
     1 cm/s = 0.01 m/s
-    1 f/h  = 0.0000846666667 m/s
+    1 f/h  = 0.3048/3600 m/s
     1 f/s  = 0.3048 m/s
     1 Km/h = 10/36 m/s -> 0.27778 m/s
     1 knot = 18.52/36 m/s -> 0.51444444 m/s
@@ -392,7 +368,7 @@ static const conv_t conv_TEMPERATURE[] = {
 static const conv_t conv_VELOCITY[] = {
     DECLARE_CONV_UNIT(VELOCITY, CMS_SECOND,         "$*.01",      "$/.01")
     DECLARE_CONV_UNIT(VELOCITY, FEET_SECOND,        "$*.3048",    "$/.3048")
-    DECLARE_CONV_UNIT(VELOCITY, FEET_HOUR,          "$*.0000846666667", "$/.0000846666667")
+    DECLARE_CONV_UNIT(VELOCITY, FEET_HOUR,          "$*.3048/3600", "$/.3048*3600")
     DECLARE_CONV_UNIT(VELOCITY, KILOMETERS_HOUR,    "$*10/36",    "$*36/10")
     DECLARE_CONV_UNIT(VELOCITY, KNOTS,              "$*18.52/36", "$*36/18.52")
     DECLARE_CONV_UNIT(VELOCITY, MACH,               "$*340.3",    "$/340.3")
@@ -403,22 +379,22 @@ static const conv_t conv_VELOCITY[] = {
 
 /*
     1 barrel uk ...... = 163.65924 l
-    1 barrel oil ..... = 158.987295 l
+    1 barrel oil ..... = 42 gallon us = 158.987294928 l
     1 bun ............ = 1000 l
     1 bushel uk ...... = 36.36872 l
-    1 bushel us ...... = 35.23907017 l
+    1 bushel us ...... = 35.23907016688 l
     1 cubic cm  ...... = 0.001 l
-    1 cubic feet ..... = 28.316846 l
+    1 cubic feet ..... = 28.316846592 l
     1 cubic inch ..... = 0.016387064 l
     1 cubic meter .... = 1000 l
-    1 cubic yard ..... = 764.554857 l
+    1 cubic yard ..... = 764.554857984 l
     1 doe ............ =
     1 fluid ounce uk   = 0.0284130625 l
     1 fluid ounce us   = 0.0295735295625 l
     1 gallon uk ...... = 4.54609 l
     1 gallon dry us .. = 4.40488377086 l
     1 gallon liquid us = 3.785411784 l
-    1 gou ............ = 0.1809 l
+    1 gou ............ = 2401/13310 l
     1 hop ............ =
     1 icce ........... =
     1 kwian .......... = 2000 l
@@ -434,26 +410,26 @@ static const conv_t conv_VELOCITY[] = {
     1 syou ........... =
     1 tananloung ..... = 1 l
     1 tang ........... = 20 l
-    1 to ............. = 18040 l
+    1 to ............. = 100 gou = 24010/1331 l
 */
 static const conv_t conv_VOLUME[] = {
     DECLARE_CONV_UNIT(VOLUME, BARRELS_UK,           "$*163.65924",       "$/163.65924")
-    DECLARE_CONV_UNIT(VOLUME, BARRELS_OIL,          "$*158.987295",      "$/158.987295")
+    DECLARE_CONV_UNIT(VOLUME, BARRELS_OIL,          "$*158.987294928",      "$/158.987294928")
     DECLARE_CONV_UNIT(VOLUME, BUN,                  "$*1000",            "$/1000")
     DECLARE_CONV_UNIT(VOLUME, BUSHELS_UK,           "$*36.36872",        "$/36.36872")
-    DECLARE_CONV_UNIT(VOLUME, BUSHELS_US,           "$*35.23907017",     "$/35.23907017")
+    DECLARE_CONV_UNIT(VOLUME, BUSHELS_US,           "$*35.23907016688",     "$/35.23907016688")
     DECLARE_CONV_UNIT(VOLUME, CUBIC_CENTIMETERS,    "$*0.001",           "$/0.001")
-    DECLARE_CONV_UNIT(VOLUME, CUBIC_FEET,           "$*28.316846",       "$/28.316846")
+    DECLARE_CONV_UNIT(VOLUME, CUBIC_FEET,           "$*28.316846592",       "$/28.316846592")
     DECLARE_CONV_UNIT(VOLUME, CUBIC_INCHES,         "$*0.016387064",     "$/0.016387064")
     DECLARE_CONV_UNIT(VOLUME, CUBIC_METERS,         "$*1000",            "$/1000")
-    DECLARE_CONV_UNIT(VOLUME, CUBIC_YARDS,          "$*764.554857",      "$/764.554857")
+    DECLARE_CONV_UNIT(VOLUME, CUBIC_YARDS,          "$*764.554857984",      "$/764.554857984")
 //    DECLARE_CONV_UNIT(VOLUME, DOE,                  "$", "$")
     DECLARE_CONV_UNIT(VOLUME, FLUID_OUNCES_UK,      "$*0.0284130625",    "$/0.0284130625")
     DECLARE_CONV_UNIT(VOLUME, FLUID_OUNCES_US,      "$*0.0295735295625", "$/0.0295735295625")
     DECLARE_CONV_UNIT(VOLUME, GALLONS_UK,           "$*4.54609",         "$/4.54609")
     DECLARE_CONV_UNIT(VOLUME, GALLONS_DRY_US,       "$*4.40488377086",   "$/4.40488377086")
     DECLARE_CONV_UNIT(VOLUME, GALLONS_LIQUID_US,    "$*3.785411784",     "$/3.785411784")
-    DECLARE_CONV_UNIT(VOLUME, GOU,                  "$*0.1809",          "$/0.1809")
+    DECLARE_CONV_UNIT(VOLUME, GOU,                  "$*2401/13310",          "$*13310/2401")
 //    DECLARE_CONV_UNIT(VOLUME, HOP,                  "$", "$")
 //    DECLARE_CONV_UNIT(VOLUME, ICCE,                 "$", "$")
     DECLARE_CONV_UNIT(VOLUME, KWIAN,                "$*2000",            "$/2000")
@@ -470,12 +446,12 @@ static const conv_t conv_VOLUME[] = {
 //    DECLARE_CONV_UNIT(VOLUME, SYOU,                 "$", "$")
     DECLARE_CONV_UNIT(VOLUME, TANANLOUNG,           "$",                 "$")
     DECLARE_CONV_UNIT(VOLUME, TANG,                 "$*20",              "$/20")
-    DECLARE_CONV_UNIT(VOLUME, TO,                   "$*18040",           "$/18040")
+    DECLARE_CONV_UNIT(VOLUME, TO,                   "$*24010/1331",           "$*1331/24010")
     DECLARE_CONV_END
 };
 
 /*
-    1 baht ............ = 12.244 g
+    1 baht ............ = 15 g
     1 carat ........... = 0.2 g
     1 chung ........... =
     1 don ............. =
@@ -513,7 +489,7 @@ static const conv_t conv_VOLUME[] = {
 1 saloung = 1/4 bath = 15/4 g
 */
 static const conv_t conv_WEIGHT[] = {
-    DECLARE_CONV_UNIT(WEIGHT, BAHT,                 "$*12.244",       "$/12.244")
+    DECLARE_CONV_UNIT(WEIGHT, BAHT,                 "$*15",       "$/15")
     DECLARE_CONV_UNIT(WEIGHT, CARATS,               "$*0.2",          "$/0.2")
 //    DECLARE_CONV_UNIT(WEIGHT, CHUNG,                "$", "$")
 //    DECLARE_CONV_UNIT(WEIGHT, DON,                  "$", "$")
@@ -546,7 +522,6 @@ const conv_category_t conv_table[] = {
     DECLARE_CONV_CAT(ANGLE)
     DECLARE_CONV_CAT(AREA)
     DECLARE_CONV_CAT(CONSUMPTION)
-    DECLARE_CONV_CAT(CURRENCY)
     DECLARE_CONV_CAT(ENERGY)
     DECLARE_CONV_CAT(LENGTH)
     DECLARE_CONV_CAT(POWER)

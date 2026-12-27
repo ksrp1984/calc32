@@ -330,6 +330,14 @@ TEST_CASE("unit conversion")
     }
     const std::vector<std::string> list = c.window.state.at(IDC_COMBO_CATEGORY).list;
     CHECK(std::is_sorted(list.begin(), list.end()));
+    CHECK(list.size() == 12);
+    for (const char *currency : { "Валюта", "Currencies" }) CHECK(std::find(list.begin(), list.end(), currency) == list.end());
+    for (size_t i = 0; i < list.size(); i++) {              // every unit of every category has a name
+        c.window.events->choose(IDC_COMBO_CATEGORY, int(i));
+        const std::vector<std::string> units = c.window.state.at(IDC_COMBO_FROM).list;
+        CHECK(units.size() >= 4);
+        CHECK(std::find(units.begin(), units.end(), "") == units.end());
+    }
 }
 
 TEST_CASE("statistics")
