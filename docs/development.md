@@ -54,7 +54,8 @@ An operand entered before a change of the number base is marked with the old one
 
 * History: `=` adds an entry, the last 100 are kept until the program is closed, also while the panel is hidden.
 * Expression line: `core_expression()` joins the texts of the pending operations and of the number on the display. After `=`
-  or an error the text stays until the next number.
+  or an error the text stays until the next number. The 0 that a sign at the beginning is subtracted from is left out:
+  `(-3)`, unless it was typed.
 
 ## Tests
 

@@ -17,6 +17,8 @@ Version: ReactOS commit `2f40c31e5e7cbee91ebfa69e0c4394455198c664`, `base/applic
 | `5 + 2`, Back, `=` | 10 | 5 |
 | `5 F-E`, CE, `+ 1 =` | 6 | 1 |
 | `1 / 0 =`, Radians, `+ 5 =` | 5 | Error |
+| `2 - (- 3) =` | -1 | 5 |
+| `(2) (3) =` | 3 | 6 |
 | Hex: `2 x^y 3 =` | crash | 8 |
 | `5 Mod`, switch to standard mode, `3 %` | crash | Error |
 | `2 Sqrt`, `x^2` | 2.00000000000001 | 2 |
@@ -29,6 +31,8 @@ The three from Back on have one cause as well: the display and the number inside
 the number. Calc32 had them until 1.2; `test_core` now compares the two after every sequence of four keys.
 
 The last two come from the limits of `double` rather than from a mistake in the code.
+
+`2 - (- 3)`: "(" left 2 on the display, and the minus after it took this number. Calc32 gave 3 until 1.2.1.
 
 ## Unit conversion
 

@@ -42,6 +42,7 @@ To uninstall: `sudo cmake --build build --target uninstall` (keep the `build` di
 
 * `2 + 2 * 2 =` in standard mode gives 6 (operator precedence). XP calculated from left to right: 8.
 * `200 * 10 % =` gives 20. In XP `%` also shows 20, but `=` then multiplies once more: 4000.
+* `(2) (3) =` gives 6: "(" after a number multiplies. XP dropped the first number: 3.
 * Cube roots of negative numbers work; XP shows an error.
 
 Everything else is checked against the real XP `calc.exe` on about 3000 examples: see [the comparison](docs/xp-comparison.md).

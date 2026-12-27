@@ -3,6 +3,7 @@
 #include "conv_table.h"
 #include "keys.h"
 #include <clocale>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -48,6 +49,37 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "10 + pi - pi =", "10." },       { I, "1 + 2 ) * 3 =", "7." },
     { I, "2 * ( 3 + 4 =", "14." },        { I, "1 - 2 * - 3 =", "-4." },
     { I, "hex 6 or 3 xor 2 =", "5" },     { I, "1 + 2 lsh 3 =", "17." },
+    // "(" after an operator begins with 0, as in the calculator of Windows, not with the number before the operator
+    { I, "2 - (", "0." },                 { I, "2 - ( - 3 ) =", "5." },         { I, "2 * ( - 3 ) =", "-6." },
+    { I, "7 * ( + 3 ) =", "21." },        { I, "7 + ( * 3 ) =", "7." },         { I, "7 * ( / 3 ) =", "0." },
+    { I, "2 x^y ( - 1 ) =", "0.5" },      { I, "( - 3 ) x^y 2 =", "9." },       { I, "2 - ( - 3 x^y 2 ) =", "11." },
+    { I, "2 - ( ( - 3 ) ) =", "5." },     { I, "2 - ( - ( - 3 ) ) =", "-1." },  { I, "- ( 2 + 3 ) =", "-5." },
+    { I, "2 - ( - 3 =", "5." },           { I, "2 - ( - ( - 3 =", "-1." },      { I, "2 - ( + - 3 ) =", "5." },
+    { I, "2 - ( - + 3 ) =", "-1." },      { I, "2 * ( - 3 ) x^2 =", "18." },    { I, "2 - ( 3 neg ) =", "5." },
+    { I, "7 * ( ) =", "0." },             { I, "7 * ( =", "0." },               { I, "7 / ( ) =", "Error" },
+    { I, "7 + ( cos ) =", "8." },         { I, "7 + ( neg ) =", "7." },         { I, "7 * ( ms ) c mr", "0." },
+    { I, "2 - ( rad inv inv - 3 ) =", "5." },   { I, "2 - ( back - 3 ) =", "5." },    { I, "2 - ( ce - 3 ) =", "5." },
+    { I, "4 ms 2 - ( mr - 3 ) =", "1." }, { I, "2 - ms ( - 3 ) =", "5." },      { I, "2 * ( - 3 ) = =", "18." },
+    { I, "200 + ( 10 % ) =", "200." },    { I, "200 + ( 50 + 10 % ) =", "255." },   { I, "1 + 2 ) ) * 3 =", "7." },
+    { I, "hex 2 - ( - 3 ) =", "5" },      { I, "hex byte 2 * ( - 1 ) =", "FE" }, { I, "2 - ( hex - 3 ) =", "5" },
+    // "(" after a number multiplies
+    { I, "( 2 ) ( 3 ) =", "6." },         { I, "2 ( 3 ) =", "6." },             { I, "2 + 5 ( 3 ) =", "17." },
+    { I, "5 ( - 3 ) =", "-15." },         { I, "2 - ( 3 ) ( - 1 ) =", "5." },   { I, "2 ( 3 ( 4 ) ) ( 5 ) =", "120." },
+    { I, "9 inv x^2 ( 2 ) =", "6." },     { I, "pi ( 0 ) =", "0." },            { I, "7 ms c 2 + mr ( 3 ) =", "23." },
+    { I, "1 / 2 ( 3 ) =", "1.5" },        { I, "2 x^y 3 ( 2 ) =", "16." },      { I, "1.5 ( 2 =", "3." },
+    { I, "2 ms ( 3 ) =", "6." },          { I, "2 rad ( 3 ) =", "6." },         { I, "0 ( 5 ) =", "0." },
+    { I, "2 ( 3 ) = =", "18." },          { I, "2 ( 3 ) x^2 =", "18." },        { I, "1 / 0 ( 3 ) =", "Error" },
+    { I, "200 + 10 % ( 2 ) =", "240." },  { I, "hex A ( B ) =", "6E" },         { I, "2 hex ( 3 ) =", "6" },
+    { I, "5 neg ( 3 ) =", "-15." },       { I, "3 ( ) =", "0." },
+    // but not after "=" or when the number was deleted; a number typed after ")" takes its place, as in Windows
+    { I, "2 + 3 = ( - 1 ) =", "4." },     { I, "2 + 3 = ( 4 ) =", "4." },       { I, "2 + 3 = ms ( 4 ) =", "4." },
+    { I, "2 + 3 ce ( 4 ) =", "6." },      { I, "2 + 3 back ( 4 ) =", "6." },    { I, "3 ce ( 4 ) =", "4." },
+    { I, "3 back neg ( 4 ) =", "4." },    { I, "2 + 3 = neg ( 4 ) =", "-20." },
+    { I, "( 4 ) =", "4." },               { I, "3 c ( 4 ) =", "4." },           { I, "fe 2 + 3 ce ( 4 ) =", "6.e+0" },
+    { I, "2 + 3 = x^2 ( 4 ) =", "100." }, { I, "( 2 + 3 ) 7 =", "7." },
+    { I, "0 = ( 5 ) =", "5." },           { I, "5 - 5 = ( 5 ) =", "5." },       { I, "5 + 0 = = ( 4 ) =", "4." },
+    // a number exchanged with the memory after an operator is an operand
+    { I, "7 ms 2 + inv ms * 3 =", "23." }, { I, "7 ms 2 + ( inv ms * 3 ) =", "23." },   { I, "7 ms 2 + inv ms ( - 1 ) =", "-5." },
     // percent
     { S, "75 + 63 %", "47.25" },          { S, "75 + 63 % =", "122.25" },
     { S, "200 - 10 % =", "180." },        { S, "200 * 10 %", "20." },
@@ -268,7 +300,7 @@ static const struct { int layout; const char *keys, *expected; int count; } entr
     { I, "( 2 + 3 =", "(2 + 3) = 5", 1 },                   { I, "5 + ( 3 ) =", "5 + (3) = 8", 1 },
     { I, "( ( 2 + 3 ) ) * 4 =", "((2 + 3)) * 4 = 20", 1 },  { I, "( 5 ) =", "", 0 },
     { S, "2 + 3 + * 4 =", "(2 + 3) * 4 = 20", 1 },         { S, "2 + 3 * 4 = =", "14 + 3 * 4 = 26", 2 },
-    { S, "9 sqrt ce + 1 =", "0 + 1 = 1", 1 },               { S, "2 ms 9 sqrt mr + 1 =", "2 + 1 = 3", 1 },
+    { S, "9 sqrt ce + 1 =", "+1 = 1", 1 },               { S, "2 ms 9 sqrt mr + 1 =", "2 + 1 = 3", 1 },
     { S, "5 =", "", 0 },   { S, "1 / 0 =", "", 0 },         { S, "2 + 3", "", 0 },
     { S, "2 + 3 = c", "2 + 3 = 5", 1 },                     { S, "2 + 3 = 1 / 0 =", "2 + 3 = 5", 1 },
 };
@@ -310,8 +342,24 @@ static const struct { const char *keys, *expected; } lines[] = {
     { "( 3 )", "(3)" },                   { "( 3 neg )", "(-3)" },              { "( 3 ) *", "(3) *" },
     { "5 + (", "5 + (" },                 { "5 + ( 3", "5 + (3" },              { "5 + ( 3 neg )", "5 + (-3)" },
     { "( ( 2 + 3 ) + 4 ) * 2", "((2 + 3) + 4) * 2" },                           { "2 * ( 3 + 4 ) -", "2 * (3 + 4) -" },
-    { "5 (", "(" },                       { "2 + 5 (", "2 + (" },               { "( 2 + 3 ) 7", "7" },         // the number before "(" and the
-    { "1 + ( 2 + 3 ) 7", "1 + 7" },       { ")", "" },                          { "5 )", "5" },                 // one before 7 are not used
+    // the 0 before a sign is shown if it was typed
+    { "2 - ( - 3 ) =", "2 - (-3) =" },    { "2 - ( -", "2 - (-" },              { "2 - ( - 3 + 4", "2 - (-3 + 4" },
+    { "2 - ( - ( - 3 ) )", "2 - (-(-3))" },   { "2 - ( + 3 )", "2 - (+3)" },    { "2 - ( + - 3 )", "2 - (-3)" },
+    { "2 - ( - 3 neg )", "2 - (-(-3))" }, { "( - 3 ) x^y 2", "(-3) ^ 2" },      { "- 3 x^y 2", "-3 ^ 2" },
+    { "- 3", "-3" },                      { "- 3 =", "-3 =" },                  { "- 3 = =", "-3 - 3 =" },
+    { "- 3 + 5 * 2", "-3 + 5 * 2" },      { "- 3 + *", "(-3) *" },              { "- 9 sqrt", "-sqrt(9)" },
+    { "5 c - 3", "-3" },                  { "5 ce - 3", "-3" },                 { "5 / 0 = c - 3", "-3" },
+    { "0 - 3", "0 - 3" },                 { "2 - ( 0 - 3 )", "2 - (0 - 3)" },   { "5 - 5 = - 3", "0 - 3" },
+    { "7 * ( * 3", "7 * (0 * 3" },        { "7 * ( - * 3", "7 * (0 * 3" },      { "7 * ( sqrt", "7 * (sqrt(0)" },
+    { "7 * ( )", "7 * (0)" },             { "7 * ( - )", "7 * (-0)" },          { "7 / ( ) =", "7 / (0) =" },
+    { "5 ( - 3", "5 * (-3" },              { "2 - ( rad - 3", "2 - (-3" },       { "2 - ( back - 3", "2 - (-3" },
+    { "- 10 hex", "-A" },            { "2 - ( hex - 3", "2[dec] - (-3" },  { "2 - ( - hex 3", "2[dec] - (-3" },
+    { "- 3 + hex 5", "(-3)[dec] + 5" },   { "200 + ( - 10 % )", "200 + (-10%)" },   { "5 / 0 = hex - 3", "-3" },
+    { "7 ms c inv ms", "7" },             { "7 ms 2 + inv ms", "2 + 7" },       { "7 ms 2 + ( inv ms", "2 + (7" },
+    { "5 (", "5 * (" },                   { "2 + 5 (", "2 + 5 * (" },               { "( 2 + 3 ) 7", "7" },         // the number before 7
+    { "1 + ( 2 + 3 ) 7", "1 + 7" },       { ")", "" },                          { "5 )", "5" },                 // is not used
+    { "( 2 ) ( 3 ) =", "(2) * (3) =" },   { "9 sqrt ( 3", "sqrt(9) * (3" },     { "2 + 3 ce (", "2 + (" },
+    { "2 + 3 = ( 4", "(4" },              { "1 / 0 ( 3", "1 / 0 *" },           { "( 1 / 0 ) (", "(1 / 0)" },
     // functions
     { "9 sqrt", "sqrt(9)" },              { "2 + 9 sqrt", "2 + sqrt(9)" },      { "( 2 + 3 ) x^2", "sqr(2 + 3)" },
     { "( 3 ) sin", "sin(3)" },            { "rad 1 cos", "cos rad(1)" },        { "30 sin neg", "negate(sin(30))" },
@@ -323,7 +371,7 @@ static const struct { const char *keys, *expected; } lines[] = {
     // the result: the calculation stays above it until another one begins
     { "2 + 3 =", "2 + 3 =" },             { "2 + 3 = =", "5 + 3 =" },           { "2 + =", "2 + 2 =" },
     { "( ( 2 + 3 ) + 4 ) * 2 =", "((2 + 3) + 4) * 2 =" },                       { "2 * ( 3 + 4 =", "2 * (3 + 4) =" },
-    { "( 2 + 3 =", "(2 + 3) =" },         { "( ( 2 + 3 =", "((2 + 3)) =" },     { "5 + ( =", "5 + (5) =" },
+    { "( 2 + 3 =", "(2 + 3) =" },         { "( ( 2 + 3 =", "((2 + 3)) =" },     { "5 + ( =", "5 + (0) =" },
     { "55 - 19 % = =", "44.55 - 10.45 =" }, { "9 sqrt =", "sqrt(9) =" },        { "1 / 3 = + 1", "0.33333333333333333333333333333333 + 1" },
     { "5 =", "5 =" },                     { "( 5 ) =", "(5) =" },               { "=", "" },
     { "2 + 3 = +", "5 +" },               { "2 + 3 = 7", "7" },                 { "2 + 3 = 7 =", "7 + 3 =" },
@@ -362,6 +410,18 @@ TEST_CASE("expression line: other ways to change the number")
     run(I, "");
     core_paste("(2+3)*4");
     CHECK(line() == "(2 + 3) * 4");
+    for (const char *text : { "2-(-3)", "-3+5", "-(2+3)*(-4)", "(-3)", "(+3)" }) {
+        press("c");
+        core_paste(text);
+        std::string got = line();
+        got.erase(std::remove(got.begin(), got.end(), ' '), got.end());
+        CHECK(got == text);
+    }
+    press("c");
+    core_paste("2(3+4)(5)");
+    CHECK(line() == "2 * (3 + 4) * (5)");
+    press("c");
+    core_paste("(2+3)*4");
     core_paste("=");                                        // pasting begins with CE
     CHECK(line() == "(2 + 3) * 0 =");
 
@@ -383,6 +443,12 @@ TEST_CASE("expression line: other ways to change the number")
     press("2 +");
     core_stat_load(0);
     CHECK(line() == "2 + 7");
+    press("c 2 - (");                                       // in parentheses, too
+    core_stat_load(0);
+    press("- 3 ) =");
+    CHECK(line() == "2 - (7 - 3) =");
+    press("c 2 +");
+    core_stat_load(0);
     press("* 3");                                           // it is a number: "*" does not replace the "+"
     CHECK(line() == "2 + 7 * 3");
     press("=");
@@ -408,13 +474,18 @@ TEST_CASE("expression line: other ways to change the number")
     run(I, "( 5 + 3");                                      // another mode puts 0 in place of the number, no more
     core_set_layout(S);
     CHECK(line() == "(5 + 0");
-    press("2 =");
-    CHECK(line() == "(5 + 2) =");
+    core_set_layout(I);
+    press("( 2 ) =");
+    CHECK(line() == "(5 + (2)) =");
     core_set_layout(I);
     CHECK(line() == "");
     press("0 ln");
     core_set_layout(S);
     CHECK(line() == "");
+    press("5");
+    core_set_layout(I);
+    press("- 3");
+    CHECK(line() == "-3");
 
     run(I, "1 2 3 4 + 5 6 7 8");
     core_set_grouping(1);
@@ -424,6 +495,20 @@ TEST_CASE("expression line: other ways to change the number")
         core_reset();
         CHECK(line() == "");
     }
+}
+
+TEST_CASE("many parentheses")
+{
+    std::string open, close;
+    for (int i = 0; i < 200; i++) { open += "- ( "; close += ") "; }
+    CHECK(run(I, open + "3 " + close + "=") == "3.");           // an even number of signs
+    CHECK(run(I, open + "- 3 =") == "-3.");                     // "=" closes them
+    CHECK(run(I, open) == "0.");
+    CHECK(std::string(core_paren()) == "(=200");
+    core_set_layout(S);                                         // where there are no buttons for them
+    press("5 =");
+    CHECK(std::string(core_display()) == "5.");
+    CHECK(std::string(core_paren()) == "");
 }
 
 TEST_CASE("history: back to the display")

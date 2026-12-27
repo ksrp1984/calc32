@@ -1,17 +1,11 @@
-**New: a line above the number shows all that has been typed.** `Options -> Expression line` or Ctrl+E.
-
-* `((2 + 3) + 4) * 2` stays in sight while you type; after `=` it remains above the result.
-* The end of a long expression is shown, the tool tip has all of it.
-* The line is off by default and the window then looks as before. The choice is saved.
-
-The history now keeps parentheses the way they were typed.
-
 **Wrong results corrected.**
 
-* `5 + 2`, Back, `=` gave 10: when Back had deleted all digits, the display showed 0, but the number before it went on.
-  In the F-E notation CE did the same.
-* After an error some buttons went on calculating instead of waiting for C or CE: `1 / 0 =`, Radians, `+ 5 =` gave 5,
-  and `5 + 0 ln`, Hex, `3 =` gave 8.
+* `2 - (- 3) =` gave 3 instead of 5: the minus after "(" took the number that was still on the display, so it was `2 - (2 - 3)`.
+  "(" after an operator now begins with 0, as in the calculator of Windows.
+* `(2) (3) =` gave 3 instead of 6: "(" after a number, a function or ")" now multiplies, `2 + 5 (3) =` is 17.
+* `7 MS`, `2 +`, Inv, `MS`, `* 3 =` gave 6 instead of 23: the number exchanged with the memory was not used.
+
+The expression line and the history show a sign the way it was typed: `2 - (-3)`, `-3 + 5`.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 

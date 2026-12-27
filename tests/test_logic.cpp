@@ -227,10 +227,18 @@ template <class Mode> class Reader {
         return v;
     }
     void close() { if (!take(")")) throw std::logic_error("no ) in " + m_text); }
+    bool at(char c) const { return m_pos < m_text.size() && m_text[m_pos] == c; }
     Value level(size_t n)
     {
         if (n == m_mode.operators.size()) return operand();
-        Value v = level(n + 1);
+        const std::vector<std::string> &all = m_mode.operators[n];
+        const bool sign = (at('-') || at('+')) && std::find(all.begin(), all.end(), "-") != all.end();     // -3 ^ 2 is 0 - 3 ^ 2
+        Value v = sign ? m_mode.zero() : level(n + 1);
+        if (sign) {
+            const std::string op = take("-") ? "-" : (take("+"), "+");
+            const Value x = level(n + 1);
+            v = m_mode.apply(op, v, take("%") ? m_mode.zero() : x);         // a percentage of 0
+        }
         for (bool found = true; found;) {
             found = false;
             for (const std::string &op : m_mode.operators[n]) {
@@ -312,17 +320,36 @@ template <class Mode> class Session {
         Value v;
         if (op == "x^y" || op == "lsh" || op == "inv lsh") return number(op);
         if (depth > 0 && m_mode.parentheses && chance(3)) {
-            key("(");
-            m_nesting++;
-            v = level(0, depth - 1);
-            m_nesting--;
-            if (m_nesting == 0) m_repeat.clear();
-            v = key(")", v);
+            v = inParentheses(depth);
         } else if (m_hasMemory && chance(6))
             v = key("mr", m_memory);
         else
             v = number(op);
         return modified(v);
+    }
+
+    Value inParentheses(int depth)
+    {
+        // nothing typed after "(": it begins with 0, or with the last result if no operator is before it
+        const bool first = std::all_of(m_keys.begin(), m_keys.end(), [](const Key &k) { return k.keys == "("; });
+        const Value begin = first && m_hasResult ? m_result : m_mode.zero();
+        key("(", begin);
+        m_nesting++;
+        const Value v = chance(4) ? level(0, depth - 1, &begin) : level(0, depth - 1);
+        m_nesting--;
+        if (m_nesting == 0) m_repeat.clear();
+        return key(")", v);
+    }
+
+    // Is there a number for "(" to multiply? Not after "=", "(" and Back that has deleted all of it
+    bool multiplies() const
+    {
+        bool negated = false;                       // which gives a number after "=", but not after Back
+        for (auto k = m_keys.rbegin(); k != m_keys.rend(); ++k) {
+            if (k->keys == "neg") negated = true;
+            else if (k->keys != "ms" && k->keys != "m+") return k->keys == "(" ? negated : k->keys.find(" back") == std::string::npos;
+        }
+        return negated;
     }
 
     // Functions and memory after a number or ")"
@@ -344,12 +371,16 @@ template <class Mode> class Session {
         return v;
     }
 
-    Value level(size_t n, int depth, bool fromResult = false)
+    Value level(size_t n, int depth, const Value *begin = nullptr)
     {
-        if (n == m_mode.operators.size()) return fromResult ? modified(m_result) : operand(depth, "");
-        Value v = level(n + 1, depth, fromResult);
+        if (n == m_mode.operators.size()) return begin ? modified(*begin) : operand(depth, "");
+        Value v = level(n + 1, depth, begin);
         while (chance(n == 0 ? 2 : 4)) {
             const std::string op = any(m_mode.operators[n]);
+            if (op == "*" && depth > 0 && m_mode.parentheses && multiplies() && chance(3)) {        // 2 ( 3 )
+                v = apply(op, v, modified(inParentheses(depth)));
+                continue;
+            }
             if (chance(12)) {               // a wrong operator first, replaced by the next one
                 const size_t wrong = n + m_random() % (m_mode.operators.size() - n);
                 key(any(m_mode.operators[wrong]));
@@ -423,7 +454,7 @@ public:
             const Session before = *this;
             try {
                 m_operated = false;
-                Value v = level(0, 2, m_hasResult && chance(3));
+                Value v = level(0, 2, m_hasResult && chance(3) ? &before.m_result : nullptr);
                 if (chance(4))                                      // "=" closes the parentheses
                     while (m_keys.size() > 1 && m_keys.back().keys == ")") m_keys.pop_back();
                 for (int again = 0; again == 0 || chance(3); again++) {
@@ -505,9 +536,10 @@ static std::string withoutSpaces(std::string s)
     return s;
 }
 
-// A valid expression of numbers, + - * / and parentheses, one key after another
+// A valid expression of numbers, + - * / and parentheses, also with a sign at the beginning, one key after another
 static void typeExpression(std::mt19937 &random, int depth, std::vector<std::string> *keys)
 {
+    if (random() % 4 == 0) keys->push_back(random() % 4 ? "-" : "+");
     do {
         if (depth > 0 && random() % 3 == 0) {
             keys->push_back("(");

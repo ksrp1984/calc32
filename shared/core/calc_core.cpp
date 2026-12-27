@@ -116,10 +116,11 @@ static const char *sign(unsigned int op)
 
 static bool negative(const expr_t &e) { return e.number && e.text[0] == '-'; }
 
-/* The left operand of an operator, and its sign. The right one needs parentheses only if it is negative */
+/* The left operand of an operator, and its sign; an empty one is the 0 before "-3". The right one needs parentheses only if it is negative */
 static std::string left_text(const expr_t &e, unsigned int op)
 {
     const int prec = precedence(op);
+    if (e.text.empty()) return op == RPN_OPERATOR_ADD || op == RPN_OPERATOR_SUB ? sign(op) : std::string("0 ") + sign(op) + " ";
     return in_parentheses(e, e.prec < prec || (prec == 5 && negative(e))) + " " + sign(op) + " ";
 }
 
@@ -155,6 +156,7 @@ static void mark_base(void)
 static void pending_clear(void)
 {
     pending.clear();
+    entered = false;
     op_pressed = 0;
     repeat_op = 0;
     rpn_zero(&left_value);
@@ -317,6 +319,7 @@ static void pending_equal(void)
     shown = expr_t();
     rpn_copy(&calc.code, &x.number);
     rpn_copy(&left_value, &x.number);
+    if (finished.empty()) entered = false;                  /* only "=", or 0 and "=": there is no number */
 }
 
 static void pending_operator(unsigned int op)
@@ -326,7 +329,8 @@ static void pending_operator(unsigned int op)
     if (op_pressed && !pending.empty()) {                   /* 5 + * 3: the operator is replaced */
         x = pending.back();
         pending.pop_back();
-    }
+    } else if (!entered && shows_zero())                    /* ( - 3: nobody has typed the 0 */
+        x.source = expr_t();
     finished = line_with(x.source) + " " + sign(op);         /* for an error */
     pending_run(&x, precedence(op));
     if (calc.is_nan) return;
@@ -341,6 +345,13 @@ static void pending_operator(unsigned int op)
 static void pending_open(void)
 {
     pending_t p;
+    /* 2 ( 3 ) is 2 * (3), but not after "=" and not if the number was deleted */
+    const bool multiply = !op_pressed && entered && finished.empty() && calc.buffer[0];
+    if (multiply) pending_operator(RPN_OPERATOR_MULT);
+    if (calc.is_nan) return;
+    if (multiply || op_pressed) rpn_zero(&calc.code);       /* 2 - ( - 3 ) is 2 - (0 - 3), not 2 - (2 - 3) */
+    op_pressed = 0;
+    finished.clear();
     p.operation = RPN_OPERATOR_PARENT;
     p.base = calc.base;
     pending.push_back(p);
@@ -876,10 +887,7 @@ static void function_text(int idc, int modifiers)
     case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:                      /* done by pending_close */
         return;
     case IDC_BUTTON_MS:
-        if (modifiers & MODIFIER_INV) {                                     /* exchanged with the memory */
-            shown = expr_t();
-            finished.clear();
-        }
+        if (modifiers & MODIFIER_INV) number_loaded();                      /* exchanged with the memory */
         return;
     case IDC_BUTTON_PI:
         shown = expr_t();
@@ -1007,7 +1015,8 @@ static void core_command(int idc)
     case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
     case IDC_BUTTON_MC: case IDC_BUTTON_MS: case IDC_BUTTON_MP:
     case IDC_BUTTON_STA:
-    /* run_binary needs to know */
+    /* run_binary and pending_open need to know */
+    case IDC_BUTTON_LEFTPAR:
     case IDC_BUTTON_ADD: case IDC_BUTTON_SUB: case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD:
     case IDC_BUTTON_AND: case IDC_BUTTON_OR:  case IDC_BUTTON_XOR:  case IDC_BUTTON_LSH: case IDC_BUTTON_RSH:
     case IDC_BUTTON_XeY: case IDC_BUTTON_XrY:
@@ -1028,6 +1037,8 @@ static void core_command(int idc)
         rpn_zero(&tmp);
         shown = expr_t();
         display_rpn_result(&tmp);
+        if (calc_fixes) calc.buffer[0] = '\0';              /* as if Back had deleted it */
+        entered = !pending.empty();                         /* otherwise it is the same as C */
         break;
     }
     case IDC_RADIO_DEC: case IDC_RADIO_HEX: case IDC_RADIO_OCT: case IDC_RADIO_BIN:
@@ -1251,6 +1262,7 @@ void core_set_layout(int layout)
     if (calc.base != IDC_RADIO_DEC) mark_base();
     shown = expr_t();
     finished.clear();
+    if (pending.empty()) entered = false;
     calc.sci_out = false;
     calc.base = IDC_RADIO_DEC;
     calc.size = IDC_RADIO_QWORD;
@@ -1258,6 +1270,7 @@ void core_set_layout(int layout)
     calc.ptr  = calc.buffer;
     calc.is_nan = false;
     display_rpn_result(&calc.code);
+    if (calc_fixes) calc.buffer[0] = '\0';                  /* there is no number yet */
 }
 
 void core_reset(void)
