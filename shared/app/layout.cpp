@@ -31,7 +31,7 @@ int dx(int v) { return int(std::lround(v * SCALE * 6 / 4.0)); }
 int dy(int v) { return int(std::lround(v * SCALE * 13 / 8.0)); }
 // The display is taller than in ReactOS: everything below is shifted down
 const int DISPLAY_EXTRA = 15;
-const int HISTORY_WIDTH = 220;
+const int HISTORY_WIDTH = 296;                                      // 32 digits, the sign and an exponent fit on one line
 const int EXPRESSION_HEIGHT = 16;
 
 calc32::Role role(int rgb)

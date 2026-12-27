@@ -2,7 +2,7 @@
 #include <QtWidgets>
 
 namespace {
-const int MARGIN = 6, RESULT_FONT = 17, RESULT_FONT_MIN = 12, EXPRESSION_LINES = 3;      // pixels, lines
+const int MARGIN = 6, RESULT_FONT = 17, RESULT_FONT_MIN = 11, EXPRESSION_LINES = 3;      // pixels, lines
 
 class Delegate : public QStyledItemDelegate
 {
@@ -47,7 +47,7 @@ class Delegate : public QStyledItemDelegate
         l.expression = wrap(expression(index), l.small, width, EXPRESSION_LINES);           // the rest is in the tool tip
         for (int px = RESULT_FONT; px >= RESULT_FONT_MIN; px--) {
             l.large.setPixelSize(px);
-            if (QFontMetrics(l.large).horizontalAdvance(text) <= width) break;
+            if (QFontMetrics(l.large).horizontalAdvance(text) < width) break;             // not <=: it is rounded
         }
         l.result = wrap(text, l.large, width, 1000, QTextOption::WrapAnywhere);                                        // a number is never cut off
         return l;
@@ -61,11 +61,9 @@ public:
         return { textWidth(option.widget), lines(option, index).height() };
     }
 
-    // There is always room for the scroll bar, so that nothing moves when it appears
     static int textWidth(const QWidget *list)
     {
-        const int bar = list->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, list);
-        return list->width() - 2 * static_cast<const QFrame *>(list)->frameWidth() - bar - 2 * MARGIN;
+        return static_cast<const QAbstractItemView *>(list)->viewport()->width() - 2 * MARGIN;
     }
 
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -100,6 +98,7 @@ HistoryList::HistoryList(QWidget *parent) : QListWidget(parent)
     setFocusPolicy(Qt::NoFocus);                                    // the keys belong to the calculator
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setResizeMode(QListView::Adjust);                               // the width changes when the scroll bar appears
 }
 
 void HistoryList::setLines(const QStringList &lines)

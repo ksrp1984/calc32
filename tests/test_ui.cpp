@@ -351,7 +351,7 @@ private slots:
             QCoreApplication::processEvents();                      // the list is laid out later
             QVERIFY(list->verticalScrollBar()->maximum() > 0);
             QCOMPARE(list->verticalScrollBar()->value(), 0);        // the newest is in sight
-            QVERIFY(list->visualItemRect(list->item(0)).height() > list->visualItemRect(list->item(8)).height());  // 32 digits take more than a line
+            QVERIFY(list->visualItemRect(list->item(0)).height() <= list->visualItemRect(list->item(8)).height()); // 32 digits: one line
 
             list->scrollToBottom();
             const QPoint last = list->visualItemRect(list->item(8)).center();
@@ -373,6 +373,36 @@ private slots:
             QVERIFY(!w->control(calc32::IDC_BUTTON_CLEAR_HISTORY));
             QVERIFY(!w->menuBar()->cornerWidget() || !w->menuBar()->cornerWidget()->isVisible());
             QCOMPARE(lcd(), QStringLiteral("43,"));
+        }
+    }
+
+    // 32 digits, the sign, the comma and an exponent are on one line, with the scroll bar and without it
+    void historyNumbers()
+    {
+        for (int theme : { Light, Dark, Classic }) {
+            open(LAYOUT_SCIENTIFIC, true, theme);
+            triggerMenu(QStringLiteral("Журнал"));
+            auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            auto height = [&](int i) { return list->visualItemRect(list->item(i)).height(); };
+            click(QStringLiteral("2 + 3 ="));
+            QCoreApplication::processEvents();
+            const int line = height(0);
+            for (const bool bar : { false, true }) {
+                for (const char *keys : { "1 / 3 =", "2 / 3 neg =", "1 exp 3 4 neg / 3 neg =", "1.602176634 exp 1 9 neg * 100 =" }) {
+                    if (!bar) click(QStringLiteral("c"));
+                    if (!bar) QTest::mouseClick(w->control(calc32::IDC_BUTTON_CLEAR_HISTORY), Qt::LeftButton);
+                    click(QString::fromLatin1(keys));
+                    QCoreApplication::processEvents();
+                    if (!bar) QCOMPARE(list->verticalScrollBar()->maximum(), 0);
+                    QVERIFY2(height(0) <= line, qPrintable(list->item(0)->text()));
+                }
+                for (int i = 0; i < 10; i++) click(QStringLiteral("2 + 3 ="));
+                QCoreApplication::processEvents();
+                QVERIFY(list->verticalScrollBar()->maximum() > 0);
+            }
+            click(QStringLiteral("hex 0 not bin or 1 ="));      // 64 digits do not fit, but nothing is cut off
+            QCoreApplication::processEvents();
+            QVERIFY(height(0) > line);
         }
     }
 
@@ -514,9 +544,9 @@ private slots:
         open(LAYOUT_SCIENTIFIC, true, Dark);
         const QSize plain = w->size();
         triggerMenu(QStringLiteral("Журнал"));
-        QTRY_COMPARE(w->size(), plain + QSize(220, 0));
+        QTRY_COMPARE(w->size(), plain + QSize(296, 0));
         triggerMenu(QStringLiteral("Строка выражения"));
-        QTRY_COMPARE(w->size(), plain + QSize(220, 16));
+        QTRY_COMPARE(w->size(), plain + QSize(296, 16));
         auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
         QCOMPARE(list->geometry().top(), expression()->parentWidget()->geometry().top());
         click(QStringLiteral("( ( 2 + 3 ) + 4 ) * 2 ="));
