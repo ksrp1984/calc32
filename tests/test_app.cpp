@@ -4,7 +4,9 @@
 #include "themes.h"
 #include "calc_core.h"
 #include "catch_amalgamated.hpp"
+#include "keys.h"
 #include <algorithm>
+#include <cmath>
 
 using namespace calc32;
 
@@ -253,12 +255,138 @@ TEST_CASE("menu height")
 {
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
         const std::vector<Menu> bar = menuBar(layout, decimal, russian);
-        REQUIRE(bar.size() == 4);
-        CHECK(bar[2].text == (russian ? "П&араметры" : "&Options"));
-        CHECK(bar[2].items.size() == 6);                    // three submenus, a separator, History, Expression line
+        const bool constants = layout == LAYOUT_SCIENTIFIC;
+        REQUIRE(bar.size() == (constants ? 5 : 4));
+        const Menu &options = bar[bar.size() - 2];
+        CHECK((bar[2].text == (russian ? "&Константы" : "&Constants")) == constants);
+        CHECK(options.text == (russian ? "П&араметры" : "&Options"));
+        CHECK(options.items.size() == 6);                    // three submenus, a separator, History, Expression line
         for (const Menu &menu : bar)
             CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
     }
+}
+
+// The values are checked against each other: most follow from the others
+TEST_CASE("constants")
+{
+    Calculator c(LAYOUT_SCIENTIFIC, { { "expression", "true" }, { "history", "true" } });
+    auto line = [&c] { return c.window.state.at(IDC_TEXT_OUTPUT).expression; };
+    auto value = [&c](const std::string &item) {
+        c.key(CORE_KEY_ESCAPE);
+        c.choose(item);
+        std::string s = c.lcd();
+        std::replace(s.begin(), s.end(), ',', '.');
+        double v = 0;
+        REQUIRE(toDouble(s, &v));
+        return v;
+    };
+    auto same = [](double a, double b, double error) { CAPTURE(a, b); CHECK(std::fabs(a / b - 1) < error); };
+    const double PI = value("Число пи (π)"), light = value("Скорость света (c)"), h = value("Постоянная Планка (h)"),
+        charge = value("Элементарный заряд (qₑ)"), k = value("Постоянная Больцмана (k)"), avogadro = value("Число Авогадро (Nₐ)"),
+        permeability = value("Магнитная постоянная (μ₀)"), permittivity = value("Электрическая постоянная (ε₀)");
+    same(PI, std::acos(-1.0), 1e-15);
+    same(value("Число Эйлера (e)"), std::exp(1.0), 1e-15);
+    same(value("Золотое сечение (φ)"), (1 + std::sqrt(5.0)) / 2, 1e-15);
+    CHECK(light == 299792458);
+    CHECK(h == 6.62607015e-34);
+    CHECK(charge == 1.602176634e-19);
+    CHECK(k == 1.380649e-23);
+    CHECK(avogadro == 6.02214076e23);
+    same(value("Универсальная газовая постоянная (R)"), k * avogadro, 1e-15);
+    same(value("Постоянная Стефана - Больцмана (σ)"), 2 * std::pow(PI, 5) * std::pow(k, 4) / (15 * std::pow(h, 3) * light * light), 1e-14);
+    same(value("Волновое сопротивление вакуума (Z₀)"), permeability * light, 1e-10);
+    same(permeability * permittivity * light * light, 1, 1e-9);
+    same(value("Постоянная тонкой структуры (α)"), charge * charge / (2 * permittivity * h * light), 1e-9);
+    same(value("Атомная единица массы (u)"), 1e-3 / avogadro, 1e-8);
+    CHECK(value("Гравитационная постоянная (G)") == 6.6743e-11);
+    CHECK(value("Ускорение свободного падения (g)") == 9.80665);
+
+    // every item gives a number, the expression has its symbol
+    int items = 0;
+    for (const char *language : { "English", "Русский" }) {
+        c.choose(language);
+        const std::vector<Menu> groups = c.window.menu.at(2).items;
+        CHECK(groups.size() == 5);
+        for (const Menu &group : groups) {
+            CHECK((group.id == 0 && !group.text.empty()));
+            for (const Menu &m : group.items) {
+                INFO(m.text);
+                c.key(CORE_KEY_ESCAPE);
+                c.type("2*");
+                c.window.events->command(m.id);
+                CHECK(c.lcd() != "0,");
+                const std::string symbol = line().substr(4);
+                CHECK(line().substr(0, 4) == "2 * ");
+                CHECK(m.text.size() > symbol.size() + 3);
+                CHECK(m.text.substr(m.text.size() - symbol.size() - 3) == " (" + symbol + ")");
+                CHECK(m.checkable == false);
+                items++;
+            }
+        }
+    }
+    CHECK(items == 2 * 18);
+
+    // a constant is an operand like any other
+    c.key(CORE_KEY_ESCAPE);
+    c.type("70*");
+    c.choose("Скорость света");
+    c.type("^2=");
+    CHECK(line() == "70 * c Xor 2 =");
+    c.key(CORE_KEY_ESCAPE);
+    c.type("70*");
+    c.choose("Скорость света");
+    c.press(IDC_BUTTON_Xe2);
+    c.type("=");
+    CHECK(line() == "70 * sqr(c) =");
+    CHECK(c.lcd() == "6291286251157723480,");
+    CHECK(c.window.state.at(IDC_LIST_HISTORY).list.front() == "70 * sqr(c) =\n6291286251157723480");
+    c.choose("Ускорение свободного падения");
+    CHECK(line() == "g");
+    c.type("(2");                                           // multiplies
+    CHECK(line() == "g * (2");
+    c.type(")=5");
+    CHECK(c.lcd() == "5,");
+    c.choose("Скорость света");                             // takes the place of a number that is being typed
+    CHECK(line() == "c");
+    c.type("3");
+    CHECK(c.lcd() == "3,");
+    c.key(CORE_KEY_ESCAPE);
+    c.choose("Скорость света");
+    c.key(CORE_KEY_BACK);
+    CHECK(c.lcd() == "299792458,");
+    c.press(IDC_BUTTON_SIGN);
+    c.type("=");
+    CHECK(c.lcd() == "-299792458,");
+    c.choose("Число Эйлера");
+    c.press(IDC_BUTTON_LN);
+    CHECK(c.lcd() == "1,");
+    c.key(CORE_KEY_ESCAPE);
+    c.press(IDC_CHECK_INV);                                 // Inv is for the button only
+    c.choose("Число пи");
+    CHECK(c.lcd().substr(0, 6) == "3,1415");
+    c.press(IDC_CHECK_INV);
+    c.press(IDC_BUTTON_SIN);
+    c.choose("Число пи");
+    c.press(IDC_RADIO_RAD);
+    c.press(IDC_BUTTON_SIN);
+    CHECK(c.lcd() == "0,");
+
+    c.type("1/0=");                                         // an error waits for C, as with the pi button
+    c.choose("Скорость света");
+    CHECK(c.lcd() == "Ошибка");
+    c.key(CORE_KEY_ESCAPE);
+
+    const Menu light2 = *Calculator::find(c.window.menu, "Скорость света");
+    CHECK(c.enabled(light2.id));
+    c.press(IDC_RADIO_HEX);                                 // only in Dec, as the pi button
+    CHECK(!c.enabled(light2.id));
+    c.type("A");
+    c.choose("Скорость света");
+    CHECK(c.lcd() == "A");
+    c.press(IDC_RADIO_DEC);
+    CHECK(c.enabled(light2.id));
+    c.choose("Обычный");
+    CHECK(!c.inMenu("Скорость света"));
 }
 
 TEST_CASE("clipboard")

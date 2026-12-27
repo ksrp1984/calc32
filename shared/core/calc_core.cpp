@@ -711,6 +711,20 @@ const char *core_history_result(int n)         { return history[n].result.c_str(
 int         core_history_base(int n)           { return (int)history[n].base; }
 void        core_history_clear(void)           { history.clear(); }
 
+void core_constant(const char *symbol, const char *value)
+{
+    if (!core_enabled(IDC_BUTTON_PI) || calc.is_nan) return;
+    if (value) {
+        calc.ptr = calc.buffer + snprintf(calc.buffer, sizeof(calc.buffer), "%s", value);
+        text_is_result = 0;
+        convert_text2number(&calc.code);
+    } else
+        rpn_pi(&calc.code);
+    number_loaded();
+    shown.text = symbol;
+    display_rpn_result(&calc.code);
+}
+
 void core_history_load(int n)
 {
     if (n < 0 || n >= core_history_count()) return;

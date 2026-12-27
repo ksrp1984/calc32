@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(calc32 VERSION 1.2.1 LANGUAGES C CXX)
+project(calc32 VERSION 1.3 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -60,7 +60,7 @@ target_include_directories(calccore PUBLIC shared/core PRIVATE shared/engine)
 target_link_libraries(calccore PRIVATE ratpack)
 
 # Behaviour of the window, the same for every frontend; standard C++ only
-add_library(calcapp STATIC shared/app/app.cpp shared/app/layout.cpp shared/app/themes.cpp shared/app/units.cpp)
+add_library(calcapp STATIC shared/app/app.cpp shared/app/constants.cpp shared/app/layout.cpp shared/app/themes.cpp shared/app/units.cpp)
 target_include_directories(calcapp PUBLIC shared/app)
 target_compile_definitions(calcapp PUBLIC CALC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(calcapp PUBLIC calccore)

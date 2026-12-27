@@ -44,6 +44,11 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 Qt reads it only at start, hence the restart.
 The title bar is drawn by the window manager and is not affected.
 
+## Constants
+
+The `Constants` menu of the scientific mode is the table in `shared/app/constants.cpp`: a new constant is one more row. The
+expression shows its symbol. `test_app` checks the values against each other, e.g. R = k * Nₐ.
+
 ## History and expression line
 
 `Options -> History` or Ctrl+H, `Options -> Expression line` or Ctrl+E; without them the window looks like the original.

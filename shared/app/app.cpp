@@ -1,4 +1,5 @@
 #include "app.h"
+#include "constants.h"
 #include "layout.h"
 #include "themes.h"
 #include "calc_core.h"
@@ -173,6 +174,7 @@ State App::state() const
     s[IDM_HISTORY].checked         = m_history;
     s[IDM_EXPRESSION].checked      = m_expression;
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
+    for (int i = 0; i < constantCount; i++) s[IDM_CONSTANT_FIRST + i].enabled = core_enabled(IDC_BUTTON_PI);
     for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
     for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
 
@@ -204,6 +206,11 @@ void App::command(int id)
 
     if (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + themeCount) { setTheme(id - IDM_THEME_FIRST); return; }
     if (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) { setScale(id - IDM_SCALE_FIRST); return; }
+    if (id >= IDM_CONSTANT_FIRST && id < IDM_CONSTANT_FIRST + constantCount) {
+        core_constant(constants[id - IDM_CONSTANT_FIRST].symbol, constants[id - IDM_CONSTANT_FIRST].value);
+        refresh();
+        return;
+    }
     if (id >= IDM_LANGUAGE_FIRST && id < IDM_LANGUAGE_FIRST + 3) {
         m_settings.setValue("language", languageKeys[id - IDM_LANGUAGE_FIRST]);
         setLanguage(Language(id - IDM_LANGUAGE_FIRST));

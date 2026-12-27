@@ -5,7 +5,7 @@
 namespace calc32 {
 
 // Menu items that ReactOS does not have
-enum { IDM_THEME_FIRST = 9000, IDM_LANGUAGE_FIRST = 9100, IDM_SCALE_FIRST = 9200,
+enum { IDM_THEME_FIRST = 9000, IDM_LANGUAGE_FIRST = 9100, IDM_SCALE_FIRST = 9200, IDM_CONSTANT_FIRST = 9400,
        IDM_HISTORY = 9300, IDC_LIST_HISTORY, IDC_BUTTON_CLEAR_HISTORY, IDM_EXPRESSION };
 
 // Scale of the window in percent. The frontend applies the saved "scale" when the program starts

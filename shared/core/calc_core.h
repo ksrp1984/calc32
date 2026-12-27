@@ -48,6 +48,9 @@ int  core_key(int ch, int key, int ctrl, int (*exists)(int idc, void *ctx), void
  * Empty if nothing has been typed */
 const char *core_expression(void);
 
+/* Puts a constant on the display; the expression shows its symbol. value: "6.62607015e-34", NULL: pi */
+void core_constant(const char *symbol, const char *value);
+
 /* Statistics */
 void core_stat_open(int open);
 int  core_stat_is_open(void);

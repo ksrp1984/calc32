@@ -1,3 +1,8 @@
+**New: constants.** The menu `Constants` in the scientific mode puts them on the display, the expression shows the symbol: `2 * c`.
+
+* Mathematics, electromagnetism, elementary particles, thermodynamics, gravitation: speed of light (c), Planck constant (h) and others.
+* SI units, the values of CODATA 2022. As the `pi` button, they work in Dec only.
+
 **Wrong results corrected.**
 
 * `2 - (- 3) =` gave 3 instead of 5: the minus after "(" took the number that was still on the display, so it was `2 - (2 - 3)`.

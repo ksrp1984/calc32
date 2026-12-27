@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "constants.h"
 #include "themes.h"
 #include "calc_core.h"
 #include <algorithm>
@@ -168,6 +169,18 @@ Page statisticsPage(bool russian)
     return page(d, d.caption, russian);
 }
 
+static Menu constantsMenu(bool russian)
+{
+    Menu menu { 0, russian ? "&Константы" : "&Constants", false, false, {} };
+    for (int i = 0; i < constantCount; i++) {
+        const Constant &c = constants[i];
+        const std::string name = russian ? c.russian : c.english;
+        if (!c.symbol) menu.items.push_back({ 0, name, false, false, {} });
+        else           menu.items.back().items.push_back({ IDM_CONSTANT_FIRST + i, name + " (" + c.symbol + ")", false, false, {} });
+    }
+    return menu;
+}
+
 std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
 {
     const Lang &l = lang(russian);
@@ -183,6 +196,7 @@ std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
         std::vector<Menu> &items = bar.back().items;
         items.push_back(m[i].kind == MENU_SEP ? separator() : item(m[i].id, m[i].text));
     }
+    if (layout == LAYOUT_SCIENTIFIC) bar.insert(bar.end() - 1, constantsMenu(russian));    // like the pi button; others are too narrow
     // Not in View: that menu is almost as tall as the window. Wayland moves a menu that does not fit on the screen,
     // and Qt then loses the mouse
     bar.insert(bar.end() - 1, { 0, russian ? "П&араметры" : "&Options", false, false,

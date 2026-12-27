@@ -107,6 +107,29 @@ private slots:
         QVERIFY(trigger("Группировать")); QVERIFY(!core_grouping());
     }
 
+    // all titles of the menu bar are in sight, and a constant goes from the submenu to the display
+    void constants()
+    {
+        for (int l = 0; l < 3; l++) for (bool history : { false, true }) for (const char *language : { "English", "Русский" }) {
+            open(l);
+            if (history) triggerMenu(QStringLiteral("Журнал"));
+            triggerMenu(QString::fromUtf8(language));
+            for (const QAction *a : w->menuBar()->actions()) {
+                const QRect place = w->menuBar()->actionGeometry(const_cast<QAction *>(a));
+                QVERIFY2(!place.isEmpty() && w->menuBar()->rect().contains(place), qPrintable(a->text()));
+            }
+        }
+        open(LAYOUT_SCIENTIFIC);
+        QMenu *menu = w->menuBar()->actions().at(2)->menu();
+        QCOMPARE(menu->title().remove(QLatin1Char('&')), QStringLiteral("Константы"));
+        QCOMPARE(menu->actions().size(), 5);
+        triggerMenu(QStringLiteral("Скорость света (c)"));
+        QCOMPARE(lcd(), QStringLiteral("299792458,"));
+        click(QStringLiteral("hex"));                       // the menu is built again
+        menu = w->menuBar()->actions().at(2)->menu();
+        QVERIFY(!menu->actions().at(1)->menu()->actions().at(0)->isEnabled());
+    }
+
     void clipboard()
     {
         open(LAYOUT_STANDARD);
