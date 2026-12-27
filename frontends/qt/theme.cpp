@@ -33,6 +33,11 @@ const Look &look(const calc32::Theme &theme)
     return looks[0];
 }
 QString hex(QRgb c) { return QColor(c).name(); }
+QRgb mix(QRgb a, QRgb b, int percent)                   // of a
+{
+    auto channel = [=](int x, int y) { return (x * percent + y * (100 - percent)) / 100; };
+    return qRgb(channel(qRed(a), qRed(b)), channel(qGreen(a), qGreen(b)), channel(qBlue(a), qBlue(b)));
+}
 }
 
 const char *roleName(calc32::Role role)
@@ -71,5 +76,8 @@ void applyTheme(const calc32::Theme &c)
                           "QPushButton[role=\"red\"]:disabled, QPushButton[role=\"blue\"]:disabled,"
                           "QPushButton[role=\"purple\"]:disabled { color: %5; }")
                .arg(hex(c.text), hex(c.red), hex(c.blue), hex(c.purple), hex(c.disabled));
+    // Qt does not draw border-bottom alone, the other sides need a style, too
+    css += QStringLiteral("#expression { font-size: 12px; color: %1; border: 0px solid %2; border-bottom-width: 1px; }")
+               .arg(hex(mix(c.text, c.base, 70)), hex(mix(c.text, c.base, 25)));
     qApp->setStyleSheet(css);
 }

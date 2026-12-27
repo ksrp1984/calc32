@@ -44,9 +44,11 @@ private:
     void putIntoMenuBar(QWidget *w, int margin);
     void openStatistics(const calc32::Page &page);
     void fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, bool exclusive);
-    void displayMenu(const std::vector<calc32::Menu> &items, const QPoint &pos);
+    void addExpression(QLabel *number, const std::vector<calc32::Menu> &menu);
+    void displayMenu(const std::vector<calc32::Menu> &items, const QPoint &globalPos);
     void showControl(QWidget *w, const calc32::ItemState &state);
     void setDisplay(const QString &text);
+    void setExpression(const QString &text);
     void fitDisplayFont();
     void command(int id) { if (m_events) m_events->command(id); }
 
@@ -58,4 +60,5 @@ private:
     QHash<int, QAction *> m_actions;
     QPointer<QDialog> m_stat;
     QPointer<QWidget> m_corner;                 // of the menu bar
+    QPointer<QLabel> m_expression;              // the line above the number, if it is shown
 };

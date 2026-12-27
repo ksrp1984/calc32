@@ -45,9 +45,34 @@ QLabel *MainWindow::createDisplay(const calc32::Control &c, QWidget *parent)
     l->setCursor(Qt::IBeamCursor);
     l->setContextMenuPolicy(Qt::CustomContextMenu);
     const std::vector<calc32::Menu> menu = c.menu;
-    connect(l, &QWidget::customContextMenuRequested, this, [this, menu](const QPoint &pos) { displayMenu(menu, pos); });
+    connect(l, &QWidget::customContextMenuRequested, this, [this, l, menu](const QPoint &pos) { displayMenu(menu, l->mapToGlobal(pos)); });
     l->installEventFilter(this);
     return l;
+}
+
+// The small line above the number: another label, and one frame around both. Its font and colours are in theme.cpp
+void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &menu)
+{
+    const QRect field = number->geometry();
+    const int height = 18;                                      // with the thin line below it
+    auto *frame = new QFrame(number->parentWidget());
+    frame->setFrameStyle(number->frameStyle());
+    frame->setBackgroundRole(QPalette::Base);
+    frame->setAutoFillBackground(true);
+    frame->setGeometry(field);
+
+    m_expression = new QLabel(frame);
+    m_expression->setObjectName(QStringLiteral("expression"));
+    m_expression->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_expression->setIndent(0);                                 // otherwise Qt adds one, because the thin line is a border
+    m_expression->setGeometry(number->margin() + 1, 1, field.width() - 2 * number->margin() - 2, height);
+    m_expression->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_expression, &QWidget::customContextMenuRequested, this,
+            [this, menu](const QPoint &pos) { displayMenu(menu, m_expression->mapToGlobal(pos)); });
+
+    number->setParent(frame);
+    number->setFrameStyle(QFrame::NoFrame);
+    number->setGeometry(1, height + 1, field.width() - 2, field.height() - height - 2);
 }
 
 QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
@@ -110,6 +135,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
     }
     }
     w->setGeometry(c.rect.x, c.rect.y, c.rect.w, c.rect.h);
+    if (c.expression) addExpression(qobject_cast<QLabel *>(w), c.menu);
     if (c.kind != Kind::Combo && c.kind != Kind::List) w->setFocusPolicy(Qt::NoFocus);
     if (c.kind != Kind::Frame) w->setObjectName(QStringLiteral("id%1").arg(id));
     if (auto *b = qobject_cast<QAbstractButton *>(w))
@@ -211,7 +237,7 @@ void MainWindow::fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, b
     }
 }
 
-void MainWindow::displayMenu(const std::vector<calc32::Menu> &items, const QPoint &pos)
+void MainWindow::displayMenu(const std::vector<calc32::Menu> &items, const QPoint &globalPos)
 {
     if (m_events) m_events->menuOpening();                      // updates the actions of the menu bar
     auto *menu = new QMenu(this);
@@ -222,7 +248,7 @@ void MainWindow::displayMenu(const std::vector<calc32::Menu> &items, const QPoin
         const int id = m.id;
         connect(a, &QAction::triggered, this, [this, id] { command(id); });
     }
-    menu->popup(control(IDC_TEXT_OUTPUT)->mapToGlobal(pos));
+    menu->popup(globalPos);
 }
 
 // ---------- state ----------
@@ -246,6 +272,7 @@ void MainWindow::showControl(QWidget *w, const calc32::ItemState &state)
 
     if (w == control(IDC_TEXT_OUTPUT)) {
         setDisplay(fromUtf8(state.text));
+        setExpression(fromUtf8(state.expression));
     } else if (auto *b = qobject_cast<QAbstractButton *>(w)) {
         if (b->isCheckable()) b->setChecked(state.checked);
         b->setText(withoutAccessKeys(fromUtf8(state.text)));
@@ -275,6 +302,17 @@ void MainWindow::setDisplay(const QString &text)
     lcd->setText(text);
     lcd->setSelection(0, 0);                                    // the old selection does not apply to the new number
     fitDisplayFont();
+}
+
+// A long one loses its beginning, so that what is being typed stays in sight; the tool tip has all of it
+void MainWindow::setExpression(const QString &text)
+{
+    if (!m_expression) return;
+    m_expression->ensurePolished();                             // the font comes from the style sheet
+    const int width = m_expression->contentsRect().width() - 2;         // the widths of the letters are rounded
+    const QString line = m_expression->fontMetrics().elidedText(text, Qt::ElideLeft, width);
+    m_expression->setText(line);
+    m_expression->setToolTip(line == text ? QString() : QStringLiteral("<qt>%1</qt>").arg(text));       // <qt>: it is wrapped
 }
 
 // Long numbers do not fit: shrink the font

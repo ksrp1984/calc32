@@ -10,9 +10,11 @@
 #include "keys.h"
 #include <algorithm>
 #include <cfloat>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <random>
 
 namespace {
@@ -296,6 +298,10 @@ template <class Mode> class Session {
         std::string keys;
         if (!m_failed && chance(15)) { m_mode.number(m_random, keys, op); key(keys); key("ce"); }        // a wrong number, corrected
         const Value v = m_mode.number(m_random, keys, op);
+        if (chance(20)) {                                                                               // all of it deleted: 0
+            for (size_t n = splitKeys(keys).size(); n > 0; n--) keys += " back";
+            return key(keys, m_mode.zero());
+        }
         if (chance(15) && v.v != 0 && m_mode.fits(v, 1)) { key(keys + " 1"); return key("back", v); }
         if (!m_mode.fits(v, 0)) keys += " 0";       // not accepted
         return key(keys, v);
@@ -489,4 +495,126 @@ TEST_CASE("integer modes")
     check(IntegerMode("hex", 16, "dword", 32), LAYOUT_SCIENTIFIC, 500);
     check(IntegerMode("oct", 8, "word", 16), LAYOUT_SCIENTIFIC, 500);
     check(IntegerMode("bin", 2, "byte", 8), LAYOUT_SCIENTIFIC, 500);
+}
+
+// ---------- the expression line ----------
+
+static std::string withoutSpaces(std::string s)
+{
+    s.erase(std::remove(s.begin(), s.end(), ' '), s.end());
+    return s;
+}
+
+// A valid expression of numbers, + - * / and parentheses, one key after another
+static void typeExpression(std::mt19937 &random, int depth, std::vector<std::string> *keys)
+{
+    do {
+        if (depth > 0 && random() % 3 == 0) {
+            keys->push_back("(");
+            typeExpression(random, depth - 1, keys);
+            keys->push_back(")");
+        } else
+            for (char c : std::to_string(random() % 999 + 1)) keys->push_back(std::string(1, c));
+        keys->push_back(std::string(1, "+-*/"[random() % 4]));
+    } while (random() % 3);
+    keys->pop_back();
+}
+
+TEST_CASE("the expression line shows what is typed, after every key")
+{
+    std::mt19937 random(1);
+    prepare();
+    core_set_layout(LAYOUT_SCIENTIFIC);
+    for (int i = 0; i < 1500; i++) {
+        std::vector<std::string> keys;
+        std::string typed;
+        typeExpression(random, 3, &keys);
+        for (const std::string &k : keys) {
+            core_press(keyId(k));
+            typed += k;
+            if (std::string(core_display()) == "Error") break;              // 5 / ( 2 - 2 ) *
+            INFO(typed);
+            REQUIRE(withoutSpaces(core_expression()) == typed);
+        }
+        core_press(IDC_BUTTON_EQU);
+        INFO(typed);
+        CHECK(withoutSpaces(core_expression()).compare(0, typed.size(), typed) == 0);
+        core_press(IDC_BUTTON_CANC);
+        CHECK(std::string(core_expression()) == "");
+    }
+}
+
+// Is there an operation outside parentheses? Without one, "=" repeats the last operation
+static bool operation(const std::string &line)
+{
+    int depth = 0, spaces = 0;
+    for (char c : line) {
+        depth += (c == '(') - (c == ')');
+        spaces += c == ' ' && depth == 0;
+    }
+    return spaces > 1 || depth > 0;                                         // "2 + 3", but not "sin rad(3)"; or "(3"
+}
+
+// Keys in any order, also senseless ones: "=" must calculate exactly what the line says
+TEST_CASE("the expression line says what = will calculate")
+{
+    static const char *const keys[] = {
+        "0", "1", "2", "3", "5", "7", "9", "1", "2", "4", ".", "+", "-", "*", "/", "+", "-", "*", "/", "(", ")", "(", ")", "=", "=", "=",
+        "%", "neg", "back", "back", "back", "ce", "c", "sqrt", "x^2", "1/x", "sin", "inv", "pi", "ms", "mr", "m+", "mc", "x^y", "mod", "hex", "dec", "oct",
+        "byte", "qword", "int", "exp", "fe", "rad", "deg", "n!", "ln", "and", "or", "lsh", "not", "A", "dat", "ave", "hyp" };
+    std::mt19937 random(1);
+    const DecimalMode mode(true);
+    int exact = 0, begins = 0, errors = 0, read = 0;
+    for (int i = 0; i < 6000; i++) {
+        prepare();
+        core_set_layout(random() % 3 ? LAYOUT_SCIENTIFIC : LAYOUT_STANDARD);
+        core_stat_open(1);
+        std::string log;
+        for (int n = int(random() % 22) + 4; n > 0; n--) {
+            const std::string before = core_expression();
+            const bool wasError = std::string(core_display()) == "Error";
+            const std::string k = wasError && random() % 2 ? "ce" : keys[random() % (sizeof(keys) / sizeof(keys[0]))];
+            core_history_clear();
+            core_press(keyId(k));
+            log += k + " ";
+            const std::string after = core_expression();
+            const bool error = std::string(core_display()) == "Error";
+            INFO(log << "-> [" << before << "], then [" << after << "] " << core_display());
+
+            CHECK(after.find("Error") == std::string::npos);
+            CHECK(after.find("  ") == std::string::npos);
+            CHECK((after.empty() || (after.front() != ' ' && after.back() != ' ')));
+            if (wasError && error) CHECK(after == before);
+            if (error) errors++;
+            if (k != "=" || wasError) continue;
+
+            if (core_history_count()) {
+                const std::string text = core_history_expression(0);
+                CHECK(text + " =" == after);
+                if (core_history_base(0) == IDC_RADIO_DEC) try {            // and the result is that of the text
+                    const bool same = Reader<DecimalMode>(mode, text).value().shownAs(core_history_result(0));
+                    CHECK(same);
+                    read++;
+                } catch (const Unsure &) {
+                } catch (const std::logic_error &) {}                       // a function or a number that the model cannot read
+            }
+            if (before.empty() || (before.size() > 2 && before.compare(before.size() - 2, 2, " =") == 0)) continue;     // "=" again
+            const int open = int(std::count(before.begin(), before.end(), '(') - std::count(before.begin(), before.end(), ')'));
+            const char last = before.back();
+            const bool operand = !std::strchr("+-*/^(", last) && !std::islower(static_cast<unsigned char>(last));       // not after Mod, yroot
+            if (operand && operation(before)) {
+                CHECK(after == before + std::string(size_t(open), ')') + " =");
+                exact++;
+            } else {                                                        // 5 + =, or 5 = repeats: 5 + 3; -5 = repeats: (-5) ^ 3
+                const size_t at = after.compare(0, 2, "(-") == 0 && before[0] == '-' ? 1 : 0;
+                CHECK(after.compare(at, before.size(), before) == 0);
+                begins++;
+            }
+        }
+    }
+    CHECK(exact > 1000);
+    CHECK(begins > 1000);
+    CHECK(errors > 1000);
+    CHECK(read > 500);
+    std::printf("  = after a complete line: %d, after an incomplete one: %d, calculated again: %d, errors: %d\n", exact, begins, read, errors);
 }

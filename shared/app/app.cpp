@@ -33,6 +33,7 @@ void App::start()
     core_set_layout(layout.empty() ? int(LAYOUT_STANDARD) : std::min(std::max(std::atoi(layout.c_str()), 0), 2));
     core_set_grouping(!grouping.empty() && grouping != "false" && grouping != "0");
     m_history = m_settings.value("history") == "true";
+    m_expression = m_settings.value("expression") == "true";
     m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
     m_theme = themeFromKey(m_settings.value("theme"));
     m_window.setTheme(themes[m_theme]);
@@ -100,17 +101,18 @@ void App::setScale(int scale)
         m_window.restart();
 }
 
-void App::showHistory(bool show)
+// The history panel or the expression line
+void App::togglePart(bool &shown, const char *key)
 {
-    m_history = show;
-    m_settings.setValue("history", show ? "true" : "false");
+    shown = !shown;
+    m_settings.setValue(key, shown ? "true" : "false");
     buildPage();
 }
 
 // Creates the controls of the current mode; does not touch the calculation
 void App::buildPage()
 {
-    m_page = mainPage(core_layout(), m_russian, m_history);
+    m_page = mainPage(core_layout(), m_russian, m_history, m_expression);
     m_window.buildForm(Form::Main, m_page);
     m_decimalMenu = core_checked(IDC_RADIO_DEC);
     m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, m_russian));
@@ -150,6 +152,7 @@ State App::state() const
     }
     auto setText = [&](int id, const std::string &text) { if (has(id)) s[id].text = text; };
     setText(IDC_TEXT_OUTPUT, core_display());
+    if (m_expression) s[IDC_TEXT_OUTPUT].expression = core_expression();
     setText(IDC_TEXT_PARENT, core_paren());
     setText(IDC_TEXT_MEMORY, core_memory());
     setText(IDC_BUTTON_DOT,  m_system.decimal);
@@ -168,6 +171,7 @@ State App::state() const
     s[IDM_VIEW_CONVERSION].checked = core_layout() == LAYOUT_CONVERSION;
     s[IDM_VIEW_GROUP].checked      = core_grouping();
     s[IDM_HISTORY].checked         = m_history;
+    s[IDM_EXPRESSION].checked      = m_expression;
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
     for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
@@ -210,7 +214,8 @@ void App::command(int id)
     case IDM_VIEW_SCIENTIFIC: setLayout(LAYOUT_SCIENTIFIC); return;
     case IDM_VIEW_CONVERSION: setLayout(LAYOUT_CONVERSION); return;
     case IDM_VIEW_GROUP:      core_set_grouping(!core_grouping()); break;
-    case IDM_HISTORY:         showHistory(!m_history); return;
+    case IDM_HISTORY:         togglePart(m_history, "history"); return;
+    case IDM_EXPRESSION:      togglePart(m_expression, "expression"); return;
     case IDC_BUTTON_CLEAR_HISTORY: core_history_clear(); break;
     case IDM_EDIT_COPY:       copy(); return;                       // keep the selection
     case IDM_EDIT_PASTE:      paste(); break;
@@ -236,7 +241,10 @@ void App::command(int id)
 bool App::key(const KeyPress &press)
 {
     const int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
-    if (press.ctrl && ch == 'H') { if (!press.repeat) command(IDM_HISTORY); return true; }
+    if (press.ctrl && (ch == 'H' || ch == 'E')) {
+        if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : IDM_EXPRESSION);
+        return true;
+    }
     const int id = core_key(press.ctrl ? 0 : ch, press.key, press.ctrl ? ch : 0,
         [](int idc, void *self) { return int(static_cast<const App *>(self)->has(idc)); }, this);
     if (!id) return false;

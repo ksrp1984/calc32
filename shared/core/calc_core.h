@@ -44,6 +44,10 @@ enum {
  * exists() tells whether the current mode has the button. Returns IDC_* or 0. */
 int  core_key(int ch, int key, int ctrl, int (*exists)(int idc, void *ctx), void *ctx);
 
+/* What has been typed of the current calculation, UTF-8: "((2 + 3) + 4) * 2", after "=": "((2 + 3) + 4) * 2 =".
+ * Empty if nothing has been typed */
+const char *core_expression(void);
+
 /* Statistics */
 void core_stat_open(int open);
 int  core_stat_is_open(void);

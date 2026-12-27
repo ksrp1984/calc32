@@ -35,6 +35,7 @@ class TestUi : public QObject
         settings.setValue("UseSep", "false");
         settings.setValue("scale", "100");
         settings.setValue("history", "false");
+        settings.setValue("expression", "false");
         w = new MainWindow;
         app = new calc32::App(*w, clipboardQt, settings, qtSystem());
         app->start();
@@ -350,6 +351,163 @@ private slots:
             QVERIFY(!w->menuBar()->cornerWidget() || !w->menuBar()->cornerWidget()->isVisible());
             QCOMPARE(lcd(), QStringLiteral("43,"));
         }
+    }
+
+    // How much is left free on both sides of the text in a label
+    static QPair<double, double> freeColumns(QLabel *label)
+    {
+        const QImage image = label->grab(label->contentsRect().adjusted(0, 0, 0, -1)).toImage();       // the border can get into the last row
+        const QColor back = image.pixelColor(0, 0);
+        int first = image.width(), last = -1;
+        for (int x = 0; x < image.width(); x++) for (int y = 0; y < image.height(); y++)
+            if (image.pixelColor(x, y) != back) { first = qMin(first, x); last = x; }
+        return qMakePair(first / image.devicePixelRatio(), (image.width() - 1 - last) / image.devicePixelRatio());
+    }
+    // The colour in the middle of a point, at any scale
+    static QColor pixel(const QImage &image, int x, int y)
+    {
+        return image.pixelColor(int((x + 0.5) * image.devicePixelRatio()), int((y + 0.5) * image.devicePixelRatio()));
+    }
+    QLabel *expression() const { return w->centralWidget()->findChild<QLabel *>(QStringLiteral("expression")); }
+    void triggerMenu(const QString &start)
+    {
+        for (QAction *a : w->menuBar()->findChildren<QAction *>())
+            if (a->text().remove(QLatin1Char('&')).startsWith(start)) { a->trigger(); QCoreApplication::processEvents(); return; }
+        QFAIL(qPrintable(start));
+    }
+
+    // the window gets higher, everything below the display moves down, the number stays as large as it was
+    void expressionLine()
+    {
+        for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
+            open(l, true, theme);
+            const QSize plain = w->size();
+            const QRect digit = w->control(IDC_BUTTON_7)->geometry();
+            QTest::keyClicks(w, QStringLiteral("12+3"));
+            const int font = w->control(IDC_TEXT_OUTPUT)->fontInfo().pixelSize();
+            const QImage classic = w->control(IDC_TEXT_OUTPUT)->grab().toImage();
+            QVERIFY(!expression());                             // the classic look by default
+            QTest::keyClick(w, Qt::Key_E, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(w->size(), plain + QSize(0, 16));
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit.translated(0, 16));
+            auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QLabel *line = expression();
+            QVERIFY(line && line->isVisible() && number->isVisible());
+            QCOMPARE(line->text(), QStringLiteral("12 + 3"));
+            QCOMPARE(lcd(), QStringLiteral("3,"));
+            QCOMPARE(number->fontInfo().pixelSize(), font);
+            QCOMPARE(line->fontInfo().pixelSize(), 12);
+
+            // both in one field, not over each other, and no letter is cut off
+            QCOMPARE(line->parentWidget(), number->parentWidget());
+            QVERIFY(line->parentWidget()->rect().contains(line->geometry() | number->geometry()));
+            const QImage both = line->parentWidget()->grab().toImage();
+            QCOMPARE(pixel(both, 0, 10), pixel(classic, 0, 10));                                            // the same frame
+            QCOMPARE(pixel(both, 20, line->parentWidget()->height() - 1), pixel(classic, 20, line->parentWidget()->height() - 17));
+            QVERIFY(line->geometry().bottom() < number->geometry().top());
+            QVERIFY(line->fontMetrics().height() <= line->contentsRect().height());
+            QVERIFY(number->fontMetrics().height() <= number->contentsRect().height());
+            const double lineEnd = line->geometry().right() - freeColumns(line).second;
+            const double numberEnd = number->geometry().right() - freeColumns(number).second;
+            QVERIFY2(qAbs(lineEnd - numberEnd) <= 2, qPrintable(QStringLiteral("%1 %2").arg(lineEnd).arg(numberEnd)));     // one above the other
+
+            // the thin line below it, and colours that can be read: also after another theme
+            for (int t : { theme, (theme + 1) % 3, theme }) {
+                app->command(calc32::IDM_THEME_FIRST + t);
+                QCoreApplication::processEvents();
+                const QImage field = line->parentWidget()->grab().toImage();
+                const QColor back(calc32::themes[t].base), text = line->palette().color(line->foregroundRole());
+                QCOMPARE(pixel(field, 20, number->y() + 5), back);
+                QCOMPARE(pixel(field, number->x(), number->y() + 5), back);                                 // no frame inside the frame
+                QCOMPARE(pixel(field, 20, line->geometry().top()), back);
+                const QColor border = pixel(field, 20, line->geometry().bottom());
+                QVERIFY2(contrast(border, back) > 1.2, qPrintable(border.name()));
+                QVERIFY2(contrast(text, back) >= 4.5, qPrintable(text.name()));
+                QCOMPARE(line->fontInfo().pixelSize(), 12);
+                QCOMPARE(line->text(), QStringLiteral("12 + 3"));
+            }
+
+            // the keys and the right button work as before
+            QTest::keyClick(w, Qt::Key_Return);
+            QCOMPARE(line->text(), QStringLiteral("12 + 3 ="));
+            QCOMPARE(lcd(), QStringLiteral("15,"));
+            for (QLabel *part : { line, number }) {
+                QContextMenuEvent rightButton(QContextMenuEvent::Mouse, QPoint(3, 3), part->mapToGlobal(QPoint(3, 3)));
+                QApplication::sendEvent(part, &rightButton);
+                auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                QVERIFY(m && m->actions().size() == 2);
+                QVERIFY((m->pos() - part->mapToGlobal(QPoint(3, 3))).manhattanLength() < 5);
+                m->close();
+            }
+            QTest::mouseDClick(number, Qt::LeftButton);
+            QCOMPARE(number->selectedText(), QStringLiteral("15,"));
+
+            QTest::keyClick(w, Qt::Key_E, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            QVERIFY(!expression());
+            QTRY_COMPARE(w->size(), plain);
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit);
+            QCOMPARE(lcd(), QStringLiteral("15,"));
+        }
+    }
+
+    // the end of a long expression is in sight, the tool tip has all of it
+    void longExpression()
+    {
+        open(LAYOUT_STANDARD);
+        triggerMenu(QStringLiteral("Строка выражения"));
+        QLabel *line = expression();
+        QVERIFY(line);
+        QString typed;
+        bool cut = false;
+        for (int i = 10; i < 40; i++) {
+            const QString next = QString::number(i);
+            QTest::keyClicks(w, (i > 10 ? QStringLiteral("+") : QString()) + next);
+            typed += (i > 10 ? QStringLiteral(" + ") : QString()) + next;
+            QVERIFY(line->fontMetrics().horizontalAdvance(line->text()) <= line->contentsRect().width());
+            QVERIFY(line->text().endsWith(next));
+            if (line->text() == typed) {
+                QVERIFY(!cut);
+                QVERIFY(line->toolTip().isEmpty());
+            } else {
+                cut = true;
+                QVERIFY(line->text().startsWith(QChar(0x2026)));                // ...
+                QVERIFY(typed.endsWith(line->text().mid(1)));
+                QVERIFY(line->text().size() > 25);
+                QVERIFY(line->toolTip().contains(typed));
+                QVERIFY2(freeColumns(line).first > 0, qPrintable(line->text()));                 // the dots are whole
+            }
+        }
+        QVERIFY(cut);
+        QTest::keyClick(w, Qt::Key_Escape);
+        QCOMPARE(line->text(), QString());
+        QVERIFY(line->toolTip().isEmpty());
+    }
+
+    // with the history, and the longest numbers there are
+    void expressionWithHistory()
+    {
+        open(LAYOUT_SCIENTIFIC, true, Dark);
+        const QSize plain = w->size();
+        triggerMenu(QStringLiteral("Журнал"));
+        QTRY_COMPARE(w->size(), plain + QSize(220, 0));
+        triggerMenu(QStringLiteral("Строка выражения"));
+        QTRY_COMPARE(w->size(), plain + QSize(220, 16));
+        auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+        QCOMPARE(list->geometry().top(), expression()->parentWidget()->geometry().top());
+        click(QStringLiteral("( ( 2 + 3 ) + 4 ) * 2 ="));
+        QCOMPARE(expression()->text(), QStringLiteral("((2 + 3) + 4) * 2 ="));
+        QCOMPARE(list->item(0)->text(), expression()->text() + QStringLiteral("\n18"));
+        triggerMenu(QStringLiteral("Журнал"));
+        QTRY_COMPARE(w->size(), plain + QSize(0, 16));
+        QCOMPARE(expression()->text(), QStringLiteral("((2 + 3) + 4) * 2 ="));
+
+        click(QStringLiteral("hex 0 not bin"));
+        auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+        QCOMPARE(number->text().size(), 64);
+        QVERIFY(number->fontMetrics().horizontalAdvance(number->text()) <= number->contentsRect().width());
+        QVERIFY(expression()->fontMetrics().horizontalAdvance(expression()->text()) <= expression()->contentsRect().width());
     }
 
     // a new scale needs a restart: the user is asked whether to do it now

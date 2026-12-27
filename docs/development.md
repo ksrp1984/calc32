@@ -44,12 +44,17 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 Qt reads it only at start, hence the restart.
 The title bar is drawn by the window manager and is not affected.
 
-## History
+## History and expression line
 
-`Options -> History` or Ctrl+H. `shared/core/calc_core.cpp` keeps the text every value came from next to the value; the
-calculation does not depend on it. `=` adds an entry, the last 100 are kept until the program is closed, also while the
-panel is hidden. Nothing is written to disk except whether the panel is open.
+`Options -> History` or Ctrl+H, `Options -> Expression line` or Ctrl+E; without them the window looks like the original.
+Whether they are shown is saved, nothing else is written to disk.
+
+`shared/core/calc_core.cpp` keeps the text every value came from next to the value; the calculation does not depend on it.
 An operand entered before a change of the number base is marked with the old one: `10[dec] + A`.
+
+* History: `=` adds an entry, the last 100 are kept until the program is closed, also while the panel is hidden.
+* Expression line: `core_expression()` joins the texts of the pending operations and of the number on the display. After `=`
+  or an error the text stays until the next number.
 
 ## Tests
 
@@ -62,10 +67,12 @@ checks the Qt window, uses QtTest. Without Qt installed:
 
 One line of a table can be run by its name: `./test_core "known answers" -c "10 + 0 / 7 ="`.
 
-* `test_core` - known answers, comparison with libm, 100,000 random key presses for stability
+* `test_core` - known answers, comparison with libm, 100,000 random key presses for stability; after every sequence of
+  four keys the number on the display must be the one that goes on
 * `test_logic` - random calculations against an independent model of the buttons, compared after every key: parentheses,
-  repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. Every entry of the history is calculated again from its text. `test_engines` and `test_golden`
-  compare engines that share the button logic and cannot see a mistake in it
+  repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. Every entry of the history is calculated
+  again from its text, and the expression line after every key. `test_engines` and `test_golden` compare engines that share the
+  button logic and cannot see a mistake in it
 * `test_units` - the size of every unit of the conversion mode against its definition
 * `test_precision` - functions checked to the 30th digit against MPFR (built only if `libmpfr-dev` is installed)
 * `test_engines` - 6,000 random sessions: Ratpack against the original ReactOS engine, within `double` precision

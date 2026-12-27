@@ -14,6 +14,9 @@ Version: ReactOS commit `2f40c31e5e7cbee91ebfa69e0c4394455198c664`, `base/applic
 | `5 MS`, Hex, `MR` | raw bits of the double | 5 |
 | `5 %`, then `3 + 4 =` | 3.12 | 7 |
 | `9 Sqrt 5` | 35 | 5 |
+| `5 + 2`, Back, `=` | 10 | 5 |
+| `5 F-E`, CE, `+ 1 =` | 6 | 1 |
+| `1 / 0 =`, Radians, `+ 5 =` | 5 | Error |
 | Hex: `2 x^y 3 =` | crash | 8 |
 | `5 Mod`, switch to standard mode, `3 %` | crash | Error |
 | `2 Sqrt`, `x^2` | 2.00000000000001 | 2 |
@@ -21,6 +24,9 @@ Version: ReactOS commit `2f40c31e5e7cbee91ebfa69e0c4394455198c664`, `base/applic
 
 The first three after the sine have one cause: an operator pressed after `)`, `MR` or a lone `0` discards the pending operation.
 Calc32 1.0 had this bug too; it was found by comparing with the Windows XP calculator and fixed in 1.0.1.
+
+The three from Back on have one cause as well: the display and the number inside do not agree, and the next operation takes
+the number. Calc32 had them until 1.2; `test_core` now compares the two after every sequence of four keys.
 
 The last two come from the limits of `double` rather than from a mistake in the code.
 

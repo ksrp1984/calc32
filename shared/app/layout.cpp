@@ -31,6 +31,7 @@ int dy(int v) { return int(std::lround(v * SCALE * 13 / 8.0)); }
 // The display is taller than in ReactOS: everything below is shifted down
 const int DISPLAY_EXTRA = 15;
 const int HISTORY_WIDTH = 220;
+const int EXPRESSION_HEIGHT = 16;
 
 calc32::Role role(int rgb)
 {
@@ -148,11 +149,15 @@ static void addHistory(Page &p, bool russian)
     p.width += HISTORY_WIDTH;
 }
 
-Page mainPage(int layout, bool russian, bool history)
+Page mainPage(int layout, bool russian, bool history, bool expression)
 {
     Page p = page(lang(russian).layout[layout], "Calc32", russian);
-    p.height += DISPLAY_EXTRA;
-    for (Control &c : p.controls) (c.kind == Kind::Display ? c.rect.h : c.rect.y) += DISPLAY_EXTRA;
+    const int extra = DISPLAY_EXTRA + (expression ? EXPRESSION_HEIGHT : 0);
+    p.height += extra;
+    for (Control &c : p.controls) {
+        (c.kind == Kind::Display ? c.rect.h : c.rect.y) += extra;
+        c.expression = c.kind == Kind::Display && expression;
+    }
     if (history) addHistory(p, russian);
     return p;
 }
@@ -182,7 +187,8 @@ std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
     // and Qt then loses the mouse
     bar.insert(bar.end() - 1, { 0, russian ? "П&араметры" : "&Options", false, false,
                                 { themeMenu(russian), languageMenu(russian), scaleMenu(russian),
-                                  separator(), item(IDM_HISTORY, russian ? "&Журнал\tCtrl+H" : "&History\tCtrl+H") } });
+                                  separator(), item(IDM_HISTORY, russian ? "&Журнал\tCtrl+H" : "&History\tCtrl+H"),
+                                  item(IDM_EXPRESSION, russian ? "&Строка выражения\tCtrl+E" : "&Expression line\tCtrl+E") } });
     return bar;
 }
 

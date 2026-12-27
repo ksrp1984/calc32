@@ -1,18 +1,17 @@
-**New: history of calculations.** `Options -> History` or Ctrl+H opens a panel on the right of the window.
+**New: a line above the number shows all that has been typed.** `Options -> Expression line` or Ctrl+E.
 
-* The expression is in small letters, the result below it in large ones; the newest is at the top.
-* A double click brings the result back to the display with all its digits.
-* The broom in the menu bar clears the list.
-* The panel is closed by default, the choice is saved. The last 100 calculations are kept until the program is closed;
-  nothing is written to disk.
+* `((2 + 3) + 4) * 2` stays in sight while you type; after `=` it remains above the result.
+* The end of a long expression is shown, the tool tip has all of it.
+* The line is off by default and the window then looks as before. The choice is saved.
 
-**Unit conversion: wrong units corrected.**
+The history now keeps parentheses the way they were typed.
 
-* Kilowatt hour (1000 times too small), square millimeter, to, tsubo, square shaku, gou, baht, nutrition calorie, Thai lengths.
-* Astronomical unit, parsec, electronvolt, BTU, psi, cubic foot and others now have their exact values instead of rounded ones.
-* Currencies are removed: they were only those replaced by the euro, and a calculator without internet cannot know rates.
+**Wrong results corrected.**
 
-Fixed: in Hex, Oct and Bin some results that need more than 64 bits were shown as 0 instead of an error.
+* `5 + 2`, Back, `=` gave 10: when Back had deleted all digits, the display showed 0, but the number before it went on.
+  In the F-E notation CE did the same.
+* After an error some buttons went on calculating instead of waiting for C or CE: `1 / 0 =`, Radians, `+ 5 =` gave 5,
+  and `5 + 0 ln`, Hex, `3 =` gave 8.
 
 **Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 

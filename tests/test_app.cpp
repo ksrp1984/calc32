@@ -255,7 +255,7 @@ TEST_CASE("menu height")
         const std::vector<Menu> bar = menuBar(layout, decimal, russian);
         REQUIRE(bar.size() == 4);
         CHECK(bar[2].text == (russian ? "П&араметры" : "&Options"));
-        CHECK(bar[2].items.size() == 5);                    // three submenus, a separator, History
+        CHECK(bar[2].items.size() == 6);                    // three submenus, a separator, History, Expression line
         for (const Menu &menu : bar)
             CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
     }
@@ -490,6 +490,95 @@ TEST_CASE("history panel")
     CHECK(again.window.state.at(IDC_LIST_HISTORY).list.empty());
 }
 
+TEST_CASE("expression line")
+{
+    Calculator c(LAYOUT_SCIENTIFIC);
+    const Page plain = c.window.main;
+    auto line = [&c] { return c.window.state.at(IDC_TEXT_OUTPUT).expression; };
+    auto open = [&c] {
+        for (const Control &control : c.window.main.controls)
+            if (control.expression) { CHECK(control.id == IDC_TEXT_OUTPUT); return true; }
+        return false;
+    };
+    auto ctrlE = [&c](bool repeat = false) { KeyPress k; k.ch = 'E'; k.ctrl = true; k.repeat = repeat; return c.window.events->key(k); };
+    CHECK(!open());                                         // the classic look by default
+    CHECK(!c.checked(IDM_EXPRESSION));
+    c.type("((2,5+3");
+    CHECK(line() == "");
+    c.choose("Строка выражения");
+    CHECK(open());
+    CHECK(c.checked(IDM_EXPRESSION));
+    CHECK(c.settings.saved["expression"] == "true");
+    CHECK(c.window.main.width == plain.width);
+    CHECK(c.window.main.height > plain.height);
+    CHECK(c.lcd() == "3,");                                 // the calculation goes on
+    CHECK(line() == "((2,5 + 3");                           // what was typed before is there, too
+    c.type(")+4)*2");
+    CHECK(line() == "((2,5 + 3) + 4) * 2");
+    CHECK(c.lcd() == "2,");
+    c.type("=");
+    CHECK(line() == "((2,5 + 3) + 4) * 2 =");
+    CHECK(c.lcd() == "19,");
+
+    CHECK(ctrlE());
+    CHECK(!open());
+    CHECK(line() == "");
+    CHECK(c.settings.saved["expression"] == "false");
+    CHECK(c.window.main.height == plain.height);
+    CHECK(ctrlE());
+    CHECK(ctrlE(true));                                     // holding the keys does not make it blink
+    CHECK(open());
+    CHECK(line() == "((2,5 + 3) + 4) * 2 =");
+
+    c.choose("Журнал");                                     // together with the history: the same text
+    CHECK(open());
+    CHECK(c.window.state.at(IDC_LIST_HISTORY).list.front() == line() + "\n19");
+    c.window.events->choose(IDC_LIST_HISTORY, 0);
+    CHECK(line() == "19");
+    c.choose("Журнал");
+    CHECK(open());
+
+    c.type("1/0=");                                         // an error in the language of the window
+    CHECK(c.lcd() == "Ошибка");
+    CHECK(line() == "1 / 0 =");
+    c.choose("English");
+    CHECK(open());
+    CHECK(c.lcd() == "Error");
+    CHECK(line() == "1 / 0 =");
+    CHECK(c.inMenu("Expression line"));
+    c.key(CORE_KEY_ESCAPE);
+    CHECK(line() == "");
+
+    c.press(IDC_BUTTON_STA);                                // statistics
+    c.type("7");
+    c.press(IDC_BUTTON_DAT);
+    c.type("2+");
+    c.window.row = 0;
+    c.window.events->command(IDC_BUTTON_LOAD);
+    CHECK(line() == "2 + 7");
+
+    c.choose("Standard");                                   // the other modes
+    CHECK(open());
+    CHECK(line() == "2 + 0");
+    c.key(CORE_KEY_ESCAPE);
+    c.choose("Conversion");
+    CHECK(open());
+    c.pick(IDC_COMBO_CATEGORY, "Lengths");
+    c.pick(IDC_COMBO_FROM, "Miles");
+    c.pick(IDC_COMBO_TO, "Kilometers");
+    c.type("2");
+    c.press(IDC_BUTTON_CONVERT);
+    CHECK(line() == "3,218688");
+    CHECK(c.lcd() == "3,218688");
+
+    Calculator again(LAYOUT_STANDARD, { { "expression", "true" } });
+    CHECK(again.checked(IDM_EXPRESSION));                   // as it was left
+    again.type("1+2");
+    CHECK(again.window.state.at(IDC_TEXT_OUTPUT).expression == "1 + 2");
+    Calculator off(LAYOUT_STANDARD, { { "expression", "false" } });
+    CHECK(!off.checked(IDM_EXPRESSION));
+}
+
 TEST_CASE("languages")
 {
     Calculator c(LAYOUT_SCIENTIFIC);
@@ -536,45 +625,61 @@ TEST_CASE("layout")
         core_reset();
         core_set_layout(layout);
         if (hex) core_press(IDC_RADIO_HEX);
-        const Page main = mainPage(layout, russian, false);
-        Page wide = mainPage(layout, russian, true);
-        // the history does not move anything
-        CHECK(wide.height == main.height);
-        CHECK(wide.width > main.width);
-        REQUIRE(wide.controls.size() == main.controls.size() + 2);
-        for (size_t i = 0; i < main.controls.size(); i++) {
-            const Rect &a = main.controls[i].rect, &b = wide.controls[i].rect;
-            CHECK((a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h));
-        }
-        for (size_t i = main.controls.size(); i < wide.controls.size(); i++) CHECK(wide.controls[i].rect.x >= main.width);
-        // the list is as high as everything to the left of it; the broom belongs to the menu bar, its place is in the list
-        const Control &list = wide.controls[main.controls.size()], broom = wide.controls.back();
-        REQUIRE(list.kind == Kind::History);
-        REQUIRE(broom.kind == Kind::Broom);
-        CHECK(broom.text == (russian ? "Очистить журнал" : "Clear history"));
-        int bottom = 0;
-        for (const Control &c : main.controls) if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
-        CHECK(list.rect.y + list.rect.h == bottom);
-        CHECK(broom.rect.x > list.rect.x);
-        CHECK(broom.rect.x + broom.rect.w < list.rect.x + list.rect.w);
-        CHECK(broom.rect.y > list.rect.y);
-        CHECK(broom.rect.y + broom.rect.h < bottom);
-        wide.controls.pop_back();
-        for (const Page &page : { main, wide, statisticsPage(russian) }) {
-            std::vector<Control> shown;
-            for (const Control &c : page.controls) {
-                if (c.id == IDC_STATIC || (c.id < IDM_HISTORY && !core_visible(c.id))) continue;
-                const Rect &a = c.rect;
-                INFO("mode " << layout << ", control " << c.id);
-                CHECK((a.x >= 0 && a.y >= 0 && a.x + a.w <= page.width && a.y + a.h <= page.height));
-                for (const Control &other : shown) {
-                    const Rect &b = other.rect;
-                    INFO("and " << other.id);
-                    CHECK((a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h));
-                }
-                shown.push_back(c);
+        const Page plain = mainPage(layout, russian, false, false);
+        for (bool expression : { false, true }) {
+            const Page main = mainPage(layout, russian, false, expression);
+            Page wide = mainPage(layout, russian, true, expression);
+            // the expression line makes the display higher and moves everything below it down
+            const int line = expression ? 16 : 0;
+            CHECK(main.width == plain.width);
+            CHECK(main.height == plain.height + line);
+            REQUIRE(main.controls.size() == plain.controls.size());
+            for (size_t i = 0; i < plain.controls.size(); i++) {
+                const Control &a = plain.controls[i], &b = main.controls[i];
+                const bool display = a.kind == Kind::Display;
+                CHECK((a.id == b.id && a.rect.x == b.rect.x && a.rect.w == b.rect.w));
+                CHECK(b.rect.y == a.rect.y + (display ? 0 : line));
+                CHECK(b.rect.h == a.rect.h + (display ? line : 0));
+                CHECK(b.expression == (display && expression));
             }
-            CHECK(shown.size() >= 6);
+            // the history does not move anything
+            CHECK(wide.height == main.height);
+            CHECK(wide.width > main.width);
+            REQUIRE(wide.controls.size() == main.controls.size() + 2);
+            for (size_t i = 0; i < main.controls.size(); i++) {
+                const Rect &a = main.controls[i].rect, &b = wide.controls[i].rect;
+                CHECK((a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h));
+            }
+            for (size_t i = main.controls.size(); i < wide.controls.size(); i++) CHECK(wide.controls[i].rect.x >= main.width);
+            // the list is as high as everything to the left of it; the broom belongs to the menu bar, its place is in the list
+            const Control &list = wide.controls[main.controls.size()], broom = wide.controls.back();
+            REQUIRE(list.kind == Kind::History);
+            REQUIRE(broom.kind == Kind::Broom);
+            CHECK(broom.text == (russian ? "Очистить журнал" : "Clear history"));
+            int bottom = 0;
+            for (const Control &c : main.controls) if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
+            CHECK(list.rect.y + list.rect.h == bottom);
+            CHECK(broom.rect.x > list.rect.x);
+            CHECK(broom.rect.x + broom.rect.w < list.rect.x + list.rect.w);
+            CHECK(broom.rect.y > list.rect.y);
+            CHECK(broom.rect.y + broom.rect.h < bottom);
+            wide.controls.pop_back();
+            for (const Page &page : { main, wide, statisticsPage(russian) }) {
+                std::vector<Control> shown;
+                for (const Control &c : page.controls) {
+                    if (c.id == IDC_STATIC || (c.id < IDM_HISTORY && !core_visible(c.id))) continue;
+                    const Rect &a = c.rect;
+                    INFO("mode " << layout << ", control " << c.id);
+                    CHECK((a.x >= 0 && a.y >= 0 && a.x + a.w <= page.width && a.y + a.h <= page.height));
+                    for (const Control &other : shown) {
+                        const Rect &b = other.rect;
+                        INFO("and " << other.id);
+                        CHECK((a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h));
+                    }
+                    shown.push_back(c);
+                }
+                CHECK(shown.size() >= 6);
+            }
         }
     }
 }
