@@ -60,7 +60,8 @@ TEST_CASE("Ratpack against the ReactOS engine")
         for (int k = 0, run = 0; k < n; k++) {
             const unsigned r = rnd(100);
             int id;
-            if (r < 50 && run < 5) { id = digits[rnd(10)]; run++; }         // short numbers: exact in double
+            if (r < 48 && run < 5) { id = digits[rnd(10)]; run++; }         // short numbers: exact in double
+            else if (r < 50) { id = IDC_BIT_FIRST + int(rnd(kind == 2 ? 64 : 16)); run = 0; }
             else {
                 run = 0;
                 id = r < 72 ? ops[rnd(4)] : r < 88 ? misc[rnd(misc.size())]

@@ -36,6 +36,7 @@ class TestUi : public QObject
         settings.setValue("scale", "100");
         settings.setValue("history", "false");
         settings.setValue("expression", "false");
+        settings.setValue("bits", "false");
         w = new MainWindow;
         app = new calc32::App(*w, clipboardQt, settings, qtSystem());
         app->start();
@@ -221,20 +222,22 @@ private slots:
     {
         QFETCH(int, layout); QFETCH(bool, ru); QFETCH(int, theme);
         open(layout, ru, theme);
+        app->command(calc32::IDM_BITS);                         // everything there is; the parts do not move each other
+        QCoreApplication::processEvents();
         QList<QWidget *> all;
         for (QObject *o : w->centralWidget()->children()) {
             auto *c = qobject_cast<QWidget *>(o);
             if (!c || c->objectName().isEmpty() || !c->isVisible()) continue;
             QVERIFY2(w->centralWidget()->rect().contains(c->geometry()), qPrintable(c->objectName()));
             if (auto *b = qobject_cast<QAbstractButton *>(c)) {
-                const int need = b->fontMetrics().horizontalAdvance(b->text()) + (b->isCheckable() ? 18 : 4);
+                const int need = b->fontMetrics().horizontalAdvance(b->text()) + (qobject_cast<QPushButton *>(b) ? 4 : 18);
                 QVERIFY2(need <= b->width(), qPrintable(QStringLiteral("text cut off: %1 (%2 > %3)").arg(b->text()).arg(need).arg(b->width())));
             }
             for (QWidget *p : all)
                 QVERIFY2(!p->geometry().intersects(c->geometry()), qPrintable(p->objectName() + QLatin1Char(' ') + c->objectName()));
             all << c;
         }
-        QVERIFY(all.size() > 20);
+        QVERIFY(all.size() > 20 + 64 + 8);
     }
 
     void longBinaryFits()
@@ -261,13 +264,16 @@ private slots:
         QStringList cut;
         for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int ru = 0; ru < 2; ru++) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
             open(l, ru, t);
+            app->command(calc32::IDM_BITS);
+            QCoreApplication::processEvents();
+            QVERIFY(bit(63) && bit(63)->isVisible());
             QFont f = QApplication::font();
             f.setFamily(family);
             QApplication::setFont(f);
             if (hex) app->command(IDC_RADIO_HEX);
             for (auto *b : w->centralWidget()->findChildren<QAbstractButton *>()) {
                 if (!b->isVisible()) continue;
-                const int need = b->isCheckable() ? b->sizeHint().width() : b->fontMetrics().horizontalAdvance(b->text()) + 4;
+                const int need = qobject_cast<QPushButton *>(b) ? b->fontMetrics().horizontalAdvance(b->text()) + 4 : b->sizeHint().width();
                 if (need > b->width()) cut << QStringLiteral("%1 (%2 > %3)").arg(b->text()).arg(need).arg(b->width());
             }
             for (auto *lb : w->centralWidget()->findChildren<QLabel *>())
@@ -665,6 +671,149 @@ private slots:
         QCOMPARE(number->text().size(), 64);
         QVERIFY(number->fontMetrics().horizontalAdvance(number->text()) <= number->contentsRect().width());
         QVERIFY(expression()->fontMetrics().horizontalAdvance(expression()->text()) <= expression()->contentsRect().width());
+    }
+
+    QPushButton *bit(int n) const { return qobject_cast<QPushButton *>(w->control(IDC_BIT_FIRST + n)); }
+    // a real click: whatever is on top at this place gets it
+    void clickBit(int n)
+    {
+        const QPoint place = bit(n)->mapTo(w, bit(n)->rect().center());
+        QWidget *top = w->childAt(place);
+        QCOMPARE(top, static_cast<QWidget *>(bit(n)));
+        QTest::mouseClick(top, Qt::LeftButton, {}, top->mapFrom(w, place));
+    }
+
+    // the cells are below the number, the rest moves down; every cell can be hit and flips its bit
+    void bitPanel()
+    {
+        for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
+            open(l, true, theme);
+            const QSize plain = w->size();
+            const QRect digit = w->control(IDC_BUTTON_7)->geometry(), field = w->control(IDC_TEXT_OUTPUT)->geometry();
+            QVERIFY(!bit(0));                                   // the classic look by default
+            QTest::keyClicks(w, QStringLiteral("7019,22"));
+            QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            const int panel = l == LAYOUT_STANDARD ? 76 : 40;
+            QTRY_COMPARE(w->size(), plain + QSize(0, panel));
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit.translated(0, panel));
+            QCOMPARE(w->control(IDC_TEXT_OUTPUT)->geometry(), field);
+            QCOMPARE(lcd(), QStringLiteral("7019,22"));
+            for (int n = 0; n < 64; n++) {
+                QVERIFY(bit(n) && bit(n)->isVisible() && bit(n)->isEnabled());
+                QCOMPARE(bit(n)->isChecked(), bool(7019ULL >> n & 1));
+                QCOMPARE(bit(n)->text(), QString::number(bit(n)->isChecked()));
+                QCOMPARE(bit(n)->toolTip(), QStringLiteral("Бит %1 = %2").arg(n).arg(1ULL << n));
+                QCOMPARE(bit(n)->accessibleName(), bit(n)->toolTip());
+            }
+            clickBit(0);
+            QCOMPARE(lcd(), QStringLiteral("7018,"));
+            QTest::keyClick(w, Qt::Key_Escape);
+            for (int n = 0; n < 64; n++) {
+                clickBit(n);
+                QCOMPARE(lcd(), QString::number(1ULL << n) + QLatin1Char(','));
+                for (int other = 0; other < 64; other++) QCOMPARE(bit(other)->isChecked(), other == n);
+                clickBit(n);
+                QCOMPARE(lcd(), QStringLiteral("0,"));
+            }
+            QTest::mouseDClick(bit(5), Qt::LeftButton);         // two clicks
+            QCOMPARE(lcd(), QStringLiteral("0,"));
+
+            clickBit(3);                                        // the keys still go to the calculator
+            QVERIFY(!bit(3)->hasFocus());
+            QTest::keyClicks(w->focusWidget() ? w->focusWidget() : w, QStringLiteral("+2"));
+            QTest::keyClick(w, Qt::Key_Return);
+            QCOMPARE(lcd(), QStringLiteral("10,"));
+            QVERIFY(!bit(0)->isChecked() && bit(1)->isChecked() && !bit(2)->isChecked() && bit(3)->isChecked());
+
+            // the history and the expression line fit, too
+            triggerMenu(QStringLiteral("Журнал"));
+            triggerMenu(QStringLiteral("Строка выражения"));
+            QTRY_COMPARE(w->size(), plain + QSize(296, 16 + panel));
+            clickBit(0);
+            QCOMPARE(expression()->text(), QStringLiteral("11"));
+            triggerMenu(QStringLiteral("Журнал"));
+            triggerMenu(QStringLiteral("Строка выражения"));
+
+            QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(w->size(), plain);
+            QVERIFY(!bit(0));
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit);
+            QCOMPARE(lcd(), QStringLiteral("11,"));
+        }
+    }
+
+    // in Hex, Oct and Bin only the bits of the chosen size, after an error none
+    void bitsThatCanBePressed()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        triggerMenu(QStringLiteral("Биты числа"));
+        QVERIFY(bit(0));
+        auto enabled = [this] { int count = 0; for (int n = 0; n < 64; n++) count += bit(n)->isEnabled(); return count; };
+        click(QStringLiteral("hex F F"));
+        QCOMPARE(enabled(), 64);
+        for (int size : { 16, 8, 32 }) {
+            click(QLatin1String(size == 16 ? "word" : size == 8 ? "byte" : "dword"));
+            QCOMPARE(enabled(), size);
+            QVERIFY(bit(size - 1)->isEnabled() && !bit(size)->isEnabled());
+            QTest::mouseClick(bit(size), Qt::LeftButton);
+            QCOMPARE(lcd(), QStringLiteral("FF"));
+        }
+        click(QStringLiteral("dec 1 / 0 ="));
+        QCOMPARE(enabled(), 0);
+        for (int n = 0; n < 64; n++) QVERIFY(!bit(n)->isChecked());
+        click(QStringLiteral("c"));
+        QCOMPARE(enabled(), 64);
+    }
+
+    // drawn four times as large, so that the thin strokes of the digits have their real colour
+    static QImage large(QWidget *widget)
+    {
+        QImage image(widget->size() * 4, QImage::Format_RGB32);
+        image.setDevicePixelRatio(4);
+        image.fill(widget->palette().color(QPalette::Window));
+        widget->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        return image;
+    }
+    // the colour that differs most from the background
+    static QColor ink(const QImage &image, QColor back)
+    {
+        QColor best = back;
+        for (int y = 0; y < image.height(); y++) for (int x = 0; x < image.width(); x++)
+            if (contrast(image.pixelColor(x, y), back) > contrast(best, back)) best = image.pixelColor(x, y);
+        return best;
+    }
+    void bitsAreReadable()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        triggerMenu(QStringLiteral("Биты числа"));
+        QVERIFY(bit(0));
+        click(QStringLiteral("hex byte 1"));
+        for (int t : { Light, Dark, Classic, Light }) {
+            app->command(calc32::IDM_THEME_FIRST + t);
+            QCoreApplication::processEvents();
+            const QColor window(calc32::themes[t].window);
+            QList<QColor> backs;
+            for (int n : { 0, 1, 8 }) {                         // 1, 0 and one that cannot be pressed
+                const QImage cell = large(bit(n));
+                const QColor back = cell.pixelColor(10, cell.height() / 2), text = ink(cell.copy(12, 8, cell.width() - 24, cell.height() - 16), back);
+                backs << back;
+                if (n < 8) QVERIFY2(contrast(text, back) >= 4.5, qPrintable(QStringLiteral("%1 on %2, theme %3").arg(text.name(), back.name()).arg(t)));
+                else       QVERIFY2(contrast(text, back) > 1.3 && contrast(text, back) < 4, qPrintable(QStringLiteral("%1 on %2").arg(text.name(), back.name())));
+            }
+            QVERIFY2(contrast(backs[0], backs[1]) >= 3, qPrintable(backs[0].name() + QLatin1Char(' ') + backs[1].name()));
+            QVERIFY(contrast(backs[2], window) < contrast(backs[1], window));           // it recedes into the window
+            int numbers = 0;
+            for (QLabel *label : w->centralWidget()->findChildren<QLabel *>()) {
+                if (label->y() < bit(63)->y() || label->y() > bit(0)->y()) continue;
+                const QImage number = large(label);
+                QVERIFY2(contrast(ink(number, window), window) >= 4.5, qPrintable(label->text()));
+                QVERIFY(label->fontInfo().pixelSize() < bit(0)->fontInfo().pixelSize());
+                numbers++;
+            }
+            QCOMPARE(numbers, 8);
+        }
     }
 
     // a new scale needs a restart: the user is asked whether to do it now

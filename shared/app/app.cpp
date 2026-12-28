@@ -35,6 +35,7 @@ void App::start()
     core_set_grouping(!grouping.empty() && grouping != "false" && grouping != "0");
     m_history = m_settings.value("history") == "true";
     m_expression = m_settings.value("expression") == "true";
+    m_bits = m_settings.value("bits") == "true";
     m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
     m_theme = themeFromKey(m_settings.value("theme"));
     m_window.setTheme(themes[m_theme]);
@@ -102,7 +103,7 @@ void App::setScale(int scale)
         m_window.restart();
 }
 
-// The history panel or the expression line
+// The history panel, the expression line or the bits
 void App::togglePart(bool &shown, const char *key)
 {
     shown = !shown;
@@ -113,7 +114,7 @@ void App::togglePart(bool &shown, const char *key)
 // Creates the controls of the current mode; does not touch the calculation
 void App::buildPage()
 {
-    m_page = mainPage(core_layout(), m_russian, m_history, m_expression);
+    m_page = mainPage(core_layout(), m_russian, m_history, m_expression, m_bits);
     m_window.buildForm(Form::Main, m_page);
     m_decimalMenu = core_checked(IDC_RADIO_DEC);
     m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, m_russian));
@@ -143,9 +144,18 @@ static std::vector<std::string> historyLines()
 State App::state() const
 {
     State s;
+    unsigned long long bits = 0;
+    const int bitCount = m_bits ? core_bits(&bits) : 0;
     for (const Control &c : m_page.controls) {
         if (c.id == IDC_STATIC) continue;
         ItemState &i = s[c.id];
+        if (c.kind == Kind::Bit) {
+            const int n = c.id - IDC_BIT_FIRST;
+            i.enabled = n < bitCount;
+            i.checked = bits >> n & 1;
+            i.text = i.checked ? "1" : "0";
+            continue;
+        }
         i.enabled = core_enabled(c.id);
         i.visible = core_visible(c.id);
         i.checked = (c.kind == Kind::Radio || c.kind == Kind::Check) && core_checked(c.id);
@@ -173,6 +183,7 @@ State App::state() const
     s[IDM_VIEW_GROUP].checked      = core_grouping();
     s[IDM_HISTORY].checked         = m_history;
     s[IDM_EXPRESSION].checked      = m_expression;
+    s[IDM_BITS].checked            = m_bits;
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < constantCount; i++) s[IDM_CONSTANT_FIRST + i].enabled = core_enabled(IDC_BUTTON_PI);
     for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
@@ -223,6 +234,7 @@ void App::command(int id)
     case IDM_VIEW_GROUP:      core_set_grouping(!core_grouping()); break;
     case IDM_HISTORY:         togglePart(m_history, "history"); return;
     case IDM_EXPRESSION:      togglePart(m_expression, "expression"); return;
+    case IDM_BITS:            togglePart(m_bits, "bits"); return;
     case IDC_BUTTON_CLEAR_HISTORY: core_history_clear(); break;
     case IDM_EDIT_COPY:       copy(); return;                       // keep the selection
     case IDM_EDIT_PASTE:      paste(); break;
@@ -248,8 +260,8 @@ void App::command(int id)
 bool App::key(const KeyPress &press)
 {
     const int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
-    if (press.ctrl && (ch == 'H' || ch == 'E')) {
-        if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : IDM_EXPRESSION);
+    if (press.ctrl && (ch == 'H' || ch == 'E' || ch == 'B')) {
+        if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : ch == 'E' ? IDM_EXPRESSION : IDM_BITS);
         return true;
     }
     const int id = core_key(press.ctrl ? 0 : ch, press.key, press.ctrl ? ch : 0,

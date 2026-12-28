@@ -1,3 +1,9 @@
+**The bits of the number:** `Options -> Bits of the number` or Ctrl+B shows 64 cells below the display. A click flips a bit, and
+the number changes; a fraction is dropped. After an operator this makes the second number: 5, +, a click on bit 1, = is 5 + 7.
+
+In Hex, Oct and Bin only the bits of the chosen size can be pressed. A negative number is shown in two's complement. The bits
+work in every mode; they are off by default, and the window then looks as before.
+
 **Wrong results corrected:**
 
 * A result shown as a whole number could be a little less inside, and what depends on the whole part went wrong: `100 log Int`

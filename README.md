@@ -6,7 +6,7 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 
 <img src="docs/light.png" width="810" alt="Light theme: standard and scientific modes, as in Windows XP">
 
-<img src="docs/dark.png" width="810" alt="Dark theme: scientific mode with the expression line and the history">
+<img src="docs/dark.png" width="810" alt="Dark theme: scientific mode with the expression line, the history and the bits of the number">
 
 ## Features
 
@@ -17,6 +17,7 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 * A line above the number shows all that has been typed, such as `((2 + 3) + 4) * 2` (`Options -> Expression line`, Ctrl+E)
 * History of calculations in a panel on the right (`Options -> History`, Ctrl+H); a double click brings a result back,
   Ctrl+C or the right button copies it
+* The 64 bits of the number below the display; a click flips one (`Options -> Bits of the number`, Ctrl+B)
 * Scale from 100% to 200% (`Options -> Scale`), on top of the scale of the system
 * Keyboard input; select and copy the whole number or any part of it
 * English and Russian interface, following the system or chosen in `Options -> Language`

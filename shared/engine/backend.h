@@ -89,6 +89,8 @@ void rpn_zero(calc_number_t *c);
 void rpn_copy(calc_number_t *dst, calc_number_t *src);
 int  rpn_is_zero(calc_number_t *c);
 void apply_int_mask(calc_number_t *c);
+bool num_to_bits(const calc_number_t *n, unsigned long long *bits);         // the whole part; false: it does not fit
+void num_from_bits(calc_number_t *n, unsigned long long bits, bool negative);   // negative: bits are in two's complement
 
 void prepare_rpn_result_2(calc_number_t *rpn, char *buffer, int size, int base);
 void convert_text2number_2(calc_number_t *a);

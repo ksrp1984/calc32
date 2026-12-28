@@ -18,12 +18,13 @@ struct Menu {
     std::vector<Menu> items;                    // not empty: a submenu
 };
 
-enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List, History, Broom };
-enum class Role { Plain, Red, Blue, Purple };   // colour of a button label; the theme picks the shade
+enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List, History, Broom, Bit };
+enum class Role { Plain, Red, Blue, Purple, Faint };   // colour of a text, the theme picks the shade; Faint: also smaller
 struct Rect { int x, y, w, h; };
 
 // Broom: a small button with a picture, the text is its tool tip. It belongs to the right end of the menu bar; its
 // place on the page is for systems where the menu is not in the window.
+// Bit: a small button with 0 or 1 on it, ItemState::checked tells which; the text of the control is its tool tip.
 
 struct Control {
     int id;

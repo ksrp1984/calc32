@@ -127,6 +127,15 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         w = f;
         break;
     }
+    case Kind::Bit: {
+        auto *b = new QPushButton(parent);
+        b->setCheckable(true);
+        b->setProperty("role", QStringLiteral("bit"));
+        b->setToolTip(text);
+        b->setAccessibleName(text);
+        w = b;
+        break;
+    }
     case Kind::Broom:
         w = new BroomButton(parent);
         w->setToolTip(fromUtf8(c.text));
@@ -138,6 +147,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         auto *l = new QLabel(text, parent);
         if (c.kind == Kind::Indicator) l->setFrameStyle(QFrame::Panel | QFrame::Sunken);
         l->setAlignment((c.kind == Kind::Indicator ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter);
+        l->setProperty("role", QString::fromLatin1(roleName(c.role)));
         w = l;
         break;
     }

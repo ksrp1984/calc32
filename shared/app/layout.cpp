@@ -136,11 +136,33 @@ int scaleFromKey(const std::string &key)
     return 0;
 }
 
+// The bits: between the display and everything else, which moves down; the highest one first, with a small space after four of them, which are one digit in Hex.
+// To the right of every byte is the number of its lowest bit
+static void addBits(Page &p, bool russian)
+{
+    const int left = 8, w = 13, h = 16, space = 3, number = 17, step = h + 2, byte = 8 * w + space + number;
+    const int inRow = p.width >= 2 * left + 4 * byte ? 4 : 2;       // bytes
+    const int apart = (p.width - 2 * left - inRow * byte) / (inRow - 1), down = 8 / inRow * step + 4;
+    int top = 0;
+    for (Control &c : p.controls)
+        if (c.kind == Kind::Display) top = c.rect.y + c.rect.h + 6;
+        else                         c.rect.y += down;
+    for (int n = 63; n >= 0; n--) {
+        const int before = 63 - n, y = top + before / 8 / inRow * step;
+        const int x = left + before / 8 % inRow * (byte + apart) + before % 8 * w + (before % 8 < 4 ? 0 : space);
+        const std::string tip = (russian ? "Бит " : "Bit ") + std::to_string(n) + " = " + std::to_string(1ULL << n);
+        p.controls.push_back({ IDC_BIT_FIRST + n, Kind::Bit, tip, { x, y, w, h }, Role::Plain, {} });
+        if (n % 8 == 0)
+            p.controls.push_back({ IDC_STATIC, Kind::Label, std::to_string(n), { x + w + 3, y, number - 3, h }, Role::Faint, {} });
+    }
+    p.height += down;
+}
+
 // The history: to the right of everything else, which stays where it was
 static void addHistory(Page &p, bool russian)
 {
     const auto display = std::find_if(p.controls.begin(), p.controls.end(), [](const Control &c) { return c.kind == Kind::Display; });
-    int bottom = 0;                                                 // of the lowest button, to end on the same line
+    int bottom = 0;                                                 // of the lowest button
     for (const Control &c : p.controls)
         if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
     const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, broom = 22, bar = 18;
@@ -150,7 +172,7 @@ static void addHistory(Page &p, bool russian)
     p.width += HISTORY_WIDTH;
 }
 
-Page mainPage(int layout, bool russian, bool history, bool expression)
+Page mainPage(int layout, bool russian, bool history, bool expression, bool bits)
 {
     Page p = page(lang(russian).layout[layout], "Calc32", russian);
     const int extra = DISPLAY_EXTRA + (expression ? EXPRESSION_HEIGHT : 0);
@@ -159,6 +181,7 @@ Page mainPage(int layout, bool russian, bool history, bool expression)
         (c.kind == Kind::Display ? c.rect.h : c.rect.y) += extra;
         c.expression = c.kind == Kind::Display && expression;
     }
+    if (bits) addBits(p, russian);
     if (history) addHistory(p, russian);
     return p;
 }
@@ -202,7 +225,8 @@ std::vector<Menu> menuBar(int layout, bool decimal, bool russian)
     bar.insert(bar.end() - 1, { 0, russian ? "П&араметры" : "&Options", false, false,
                                 { themeMenu(russian), languageMenu(russian), scaleMenu(russian),
                                   separator(), item(IDM_HISTORY, russian ? "&Журнал\tCtrl+H" : "&History\tCtrl+H"),
-                                  item(IDM_EXPRESSION, russian ? "&Строка выражения\tCtrl+E" : "&Expression line\tCtrl+E") } });
+                                  item(IDM_EXPRESSION, russian ? "&Строка выражения\tCtrl+E" : "&Expression line\tCtrl+E"),
+                                  item(IDM_BITS, russian ? "&Биты числа\tCtrl+B" : "&Bits of the number\tCtrl+B") } });
     return bar;
 }
 

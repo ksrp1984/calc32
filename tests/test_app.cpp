@@ -260,7 +260,7 @@ TEST_CASE("menu height")
         const Menu &options = bar[bar.size() - 2];
         CHECK((bar[2].text == (russian ? "&Константы" : "&Constants")) == constants);
         CHECK(options.text == (russian ? "П&араметры" : "&Options"));
-        CHECK(options.items.size() == 6);                    // three submenus, a separator, History, Expression line
+        CHECK(options.items.size() == 7);                    // three submenus, a separator, History, Expression line, Bits
         for (const Menu &menu : bar)
             CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
     }
@@ -713,6 +713,170 @@ TEST_CASE("expression line")
     CHECK(!off.checked(IDM_EXPRESSION));
 }
 
+TEST_CASE("bits of the number")
+{
+    Calculator c(LAYOUT_SCIENTIFIC);
+    const Page plain = c.window.main;
+    auto open = [&c] { return c.window.state.count(IDC_BIT_FIRST) == 1; };
+    auto bit = [&c](int n) { c.press(IDC_BIT_FIRST + n); };
+    auto line = [&c] { return c.window.state.at(IDC_TEXT_OUTPUT).expression; };
+    auto ctrlB = [&c](bool repeat = false) { KeyPress k; k.ch = 'B'; k.ctrl = true; k.repeat = repeat; return c.window.events->key(k); };
+    // "1B6B/64": the cells with 1 on them as a number in Hex, and how many can be pressed
+    auto bits = [&c] {
+        unsigned long long value = 0;
+        int count = 0;
+        for (int n = 0; n < 64; n++) count += c.enabled(IDC_BIT_FIRST + n);
+        for (int n = 0; n < 64; n++) {
+            const ItemState &s = c.window.state.at(IDC_BIT_FIRST + n);
+            CHECK(s.visible);
+            CHECK(s.enabled == (n < count));                // the lowest ones
+            CHECK(s.text == (s.checked ? "1" : "0"));
+            if (s.checked) value |= 1ULL << n;
+        }
+        char text[40];
+        snprintf(text, sizeof(text), "%llX/%d", value, count);
+        return std::string(text);
+    };
+    CHECK(!open());                                         // the classic look by default
+    CHECK(!c.checked(IDM_BITS));
+    c.type("89,99*78=");
+    c.choose("Биты числа");
+    CHECK(open());
+    CHECK(c.checked(IDM_BITS));
+    CHECK(c.settings.saved["bits"] == "true");
+    CHECK(c.window.main.width == plain.width);
+    CHECK(c.window.main.height > plain.height);
+    CHECK(c.lcd() == "7019,22");                            // the calculation goes on
+    CHECK(bits() == "1B6B/64");
+    bit(0);
+    CHECK(c.lcd() == "7018,");                              // without the fraction
+    CHECK(bits() == "1B6A/64");
+    c.choose("Копировать");
+    CHECK(c.clipboard.contents == "7018");
+    c.type("+1=");
+    CHECK(c.lcd() == "7019,");
+    CHECK(bits() == "1B6B/64");
+    c.type("12");                                           // follows every key
+    CHECK(bits() == "C/64");
+    c.key(CORE_KEY_BACK);
+    CHECK(bits() == "1/64");
+    CHECK(c.window.flashed.back() != IDC_BIT_FIRST);
+
+    CHECK(ctrlB());
+    CHECK(!open());
+    CHECK(c.settings.saved["bits"] == "false");
+    CHECK(c.window.main.height == plain.height);
+    CHECK(c.window.main.controls.size() == plain.controls.size());
+    CHECK(ctrlB());
+    CHECK(ctrlB(true));                                     // holding the keys does not make it blink
+    CHECK(open());
+    CHECK(c.lcd() == "1,");
+
+    // the number of bits
+    c.press(IDC_RADIO_HEX);
+    c.type("FF");
+    CHECK(bits() == "FF/64");
+    c.press(IDC_RADIO_BYTE);
+    CHECK(bits() == "FF/8");
+    bit(7);
+    CHECK(c.lcd() == "7F");
+    c.window.events->command(IDC_BIT_FIRST + 8);            // a cell that is not enabled
+    CHECK(c.lcd() == "7F");
+    CHECK(bits() == "7F/8");
+    c.press(IDC_RADIO_WORD);
+    CHECK(bits() == "7F/16");
+    c.press(IDC_RADIO_DWORD);
+    CHECK(bits() == "7F/32");
+    c.press(IDC_RADIO_DEC);
+    CHECK(bits() == "7F/64");
+
+    // too large, and an error
+    c.type("*1");
+    c.press(IDC_BUTTON_EXP);
+    c.type("30=");
+    CHECK(bits() == "0/0");
+    c.key(CORE_KEY_ESCAPE);
+    c.type("1/0=");
+    CHECK(c.lcd() == "Ошибка");
+    CHECK(bits() == "0/0");
+    c.window.events->command(IDC_BIT_FIRST);
+    CHECK(c.lcd() == "Ошибка");
+    c.key(CORE_KEY_ESCAPE);
+    CHECK(bits() == "0/64");
+
+    // together with the expression line, the history, a constant, the memory and the statistics
+    c.choose("Строка выражения");
+    c.choose("Журнал");
+    CHECK(open());
+    c.type("5+");
+    bit(1);
+    CHECK(line() == "5 + 7");
+    c.type("=");
+    CHECK(c.lcd() == "12,");
+    CHECK(c.window.state.at(IDC_LIST_HISTORY).list.front() == "5 + 7 =\n12");
+    c.window.events->choose(IDC_LIST_HISTORY, 1);
+    CHECK(c.lcd() == "1,27e+32");
+    CHECK(bits() == "0/0");
+    c.window.events->choose(IDC_LIST_HISTORY, 2);
+    CHECK(c.lcd() == "7019,");
+    CHECK(bits() == "1B6B/64");
+    c.choose("Скорость света");
+    CHECK(line() == "c");
+    bit(0);
+    CHECK(line() == "299792459");
+    c.press(IDC_BUTTON_MS);
+    c.key(CORE_KEY_ESCAPE);
+    c.press(IDC_BUTTON_MR);
+    CHECK(c.lcd() == "299792459,");
+    c.press(IDC_BUTTON_STA);
+    c.type("1");
+    bit(1);
+    c.press(IDC_BUTTON_DAT);
+    CHECK(c.window.state.at(IDC_LIST_STAT).list == std::vector<std::string> { "3" });
+
+    // the tool tips, in both languages
+    auto tips = [&c](const std::string &word) {
+        int found = 0;
+        for (const Control &control : c.window.main.controls) {
+            if (control.kind != Kind::Bit) continue;
+            const int n = control.id - IDC_BIT_FIRST;
+            CHECK(control.text == word + " " + std::to_string(n) + " = " + std::to_string(1ULL << n));
+            found++;
+        }
+        return found;
+    };
+    CHECK(tips("Бит") == 64);
+    c.choose("English");
+    CHECK(open());
+    CHECK(tips("Bit") == 64);
+    CHECK(c.inMenu("Bits of the number"));
+
+    // the other modes
+    c.choose("Standard");
+    CHECK(open());
+    c.key(CORE_KEY_ESCAPE);
+    bit(3);
+    CHECK(c.lcd() == "8,");
+    c.choose("Conversion");
+    CHECK(open());
+    CHECK(bits() == "0/64");                                // another mode begins with 0
+    c.pick(IDC_COMBO_CATEGORY, "Lengths");
+    c.pick(IDC_COMBO_FROM, "Miles");
+    c.pick(IDC_COMBO_TO, "Kilometers");
+    c.type("2");
+    bit(0);
+    c.press(IDC_BUTTON_CONVERT);
+    CHECK(c.lcd() == "4,828032");
+    CHECK(bits() == "4/64");
+
+    Calculator again(LAYOUT_STANDARD, { { "bits", "true" } });
+    CHECK(again.checked(IDM_BITS));                         // as it was left
+    CHECK(again.window.state.count(IDC_BIT_FIRST + 63) == 1);
+    Calculator off(LAYOUT_STANDARD, { { "bits", "false" } });
+    CHECK(!off.checked(IDM_BITS));
+    CHECK(off.window.state.count(IDC_BIT_FIRST) == 0);
+}
+
 TEST_CASE("languages")
 {
     Calculator c(LAYOUT_SCIENTIFIC);
@@ -754,27 +918,81 @@ TEST_CASE("settings are saved when the window is closed")
 // nothing overlaps and nothing sticks out of the window
 TEST_CASE("layout")
 {
+    auto bottomOf = [](const Page &page) {                  // of the lowest button
+        int bottom = 0;
+        for (const Control &c : page.controls) if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
+        return bottom;
+    };
     for (int layout = 0; layout < 3; layout++) for (bool russian : { false, true }) for (bool hex : { false, true }) {
         if (hex && layout != LAYOUT_SCIENTIFIC) continue;
         core_reset();
         core_set_layout(layout);
         if (hex) core_press(IDC_RADIO_HEX);
-        const Page plain = mainPage(layout, russian, false, false);
-        for (bool expression : { false, true }) {
-            const Page main = mainPage(layout, russian, false, expression);
-            Page wide = mainPage(layout, russian, true, expression);
-            // the expression line makes the display higher and moves everything below it down
-            const int line = expression ? 16 : 0;
+        const Page plain = mainPage(layout, russian, false, false, false);
+        for (bool expression : { false, true }) for (bool bits : { false, true }) {
+            INFO("mode " << layout << ", expression " << expression << ", bits " << bits);
+            const Page main = mainPage(layout, russian, false, expression, bits);
+            Page wide = mainPage(layout, russian, true, expression, bits);
+            // the expression line makes the display higher, the bits are below it; both move the rest down
+            const int line = expression ? 16 : 0, panel = main.height - plain.height - line;
+            CHECK((panel > 0) == bits);
             CHECK(main.width == plain.width);
-            CHECK(main.height == plain.height + line);
-            REQUIRE(main.controls.size() == plain.controls.size());
+            REQUIRE(main.controls.size() == plain.controls.size() + (bits ? 64 + 8 : 0));
             for (size_t i = 0; i < plain.controls.size(); i++) {
                 const Control &a = plain.controls[i], &b = main.controls[i];
                 const bool display = a.kind == Kind::Display;
                 CHECK((a.id == b.id && a.rect.x == b.rect.x && a.rect.w == b.rect.w));
-                CHECK(b.rect.y == a.rect.y + (display ? 0 : line));
+                CHECK(b.rect.y == a.rect.y + (display ? 0 : line + panel));
                 CHECK(b.rect.h == a.rect.h + (display ? line : 0));
                 CHECK(b.expression == (display && expression));
+            }
+            const int bottom = bottomOf(main);
+            // the bits are between the display and everything else
+            int above = 0, below = main.height;
+            for (size_t i = 0; i < plain.controls.size(); i++) {
+                const Rect &a = main.controls[i].rect;
+                if (main.controls[i].kind == Kind::Display) above = a.y + a.h;
+                else                                        below = std::min(below, a.y);
+            }
+            if (bits) {
+                std::map<int, Rect> cell, number;
+                for (size_t i = plain.controls.size(); i < main.controls.size(); i++) {
+                    const Control &c = main.controls[i];
+                    if (c.kind == Kind::Bit) cell[c.id - IDC_BIT_FIRST] = c.rect;
+                    else { CHECK((c.kind == Kind::Label && c.id == IDC_STATIC)); number[std::atoi(c.text.c_str())] = c.rect; }
+                }
+                REQUIRE(cell.size() == 64);
+                REQUIRE((cell.begin()->first == 0 && cell.rbegin()->first == 63));
+                REQUIRE(number.size() == 8);
+                const int inRow = layout == LAYOUT_STANDARD ? 16 : 32;
+                for (int n = 0; n < 64; n++) {
+                    INFO("bit " << n);
+                    const Rect &a = cell[n];
+                    CHECK((a.w == cell[0].w && a.h == cell[0].h && a.w >= 12 && a.h >= 14));
+                    CHECK(a.x >= 8);
+                    CHECK(a.y - above >= 5);
+                    CHECK(below - (a.y + a.h) >= 5);
+                    if (n + inRow < 64) {                   // the higher ones are above
+                        CHECK(a.x == cell[n + inRow].x);
+                        CHECK(a.y >= cell[n + inRow].y + a.h);
+                    }
+                    if (n % inRow == 0) continue;           // from right to left, a space after four and more after eight
+                    const Rect &right = cell[n - 1];
+                    const int space = right.x - (a.x + a.w);
+                    CHECK(a.y == right.y);
+                    if (n % 8 == 0)      CHECK(space >= 14);
+                    else if (n % 4 == 0) CHECK((space > 0 && space < 8));
+                    else                 CHECK(space == 0);
+                }
+                for (int n = 0; n < 64; n += 8) {           // the number of the lowest bit is to the right of every byte
+                    INFO("number " << n);
+                    REQUIRE(number.count(n));
+                    const Rect &a = number[n];
+                    CHECK((a.y == cell[n].y && a.h == cell[n].h));
+                    CHECK(a.x > cell[n].x + cell[n].w);
+                    CHECK(a.w >= 13);
+                    CHECK(a.x + a.w <= (n % inRow ? cell[n - 1].x : main.width - 4));
+                }
             }
             // the history does not move anything
             CHECK(wide.height == main.height);
@@ -790,8 +1008,6 @@ TEST_CASE("layout")
             REQUIRE(list.kind == Kind::History);
             REQUIRE(broom.kind == Kind::Broom);
             CHECK(broom.text == (russian ? "Очистить журнал" : "Clear history"));
-            int bottom = 0;
-            for (const Control &c : main.controls) if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
             CHECK(list.rect.y + list.rect.h == bottom);
             CHECK(broom.rect.x > list.rect.x);
             CHECK(broom.rect.x + broom.rect.w < list.rect.x + list.rect.w);

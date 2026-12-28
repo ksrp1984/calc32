@@ -66,6 +66,13 @@ struct DecimalMode {
     }
     Value zero() const { return {}; }
     bool fits(const Value &, int) const { return true; }
+    bool whole(const Value &a) const { return a.v == std::floor(a.v); }
+    // The number as the bit panel shows it, if the model knows it exactly
+    bool bits(const Value &a, uint64_t *b) const
+    {
+        *b = uint64_t(int64_t(a.v));
+        return !a.failed && a.error == 0 && std::fabs(a.v) < 9e15;
+    }
     Value read(const std::string &s) const
     {
         double v;
@@ -166,6 +173,8 @@ struct IntegerMode {
         if (s.empty() || s.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw std::logic_error("not a number: " + s);
         return make(std::strtoull(s.c_str(), nullptr, base));
     }
+    bool whole(const Value &) const { return true; }
+    bool bits(const Value &a, uint64_t *b) const { *b = a.v; return !a.failed; }
     // Is there room for one more digit?
     bool fits(const Value &v, int digit) const { return v.v <= (mask - uint64_t(digit)) / uint64_t(base); }
     Value make(uint64_t v) const { return { v & mask, false, base }; }
@@ -311,8 +320,32 @@ template <class Mode> class Session {
             return key(keys, m_mode.zero());
         }
         if (chance(15) && v.v != 0 && m_mode.fits(v, 1)) { key(keys + " 1"); return key("back", v); }
+        if (chance(8) && clicked(v, &keys)) return key(keys, v);
         if (!m_mode.fits(v, 0)) keys += " 0";       // not accepted
         return key(keys, v);
+    }
+
+    // The same number made of bits: out of a typed 0 or of the number that is on the display after an operator or "("
+    bool clicked(const Value &v, std::string *keys)
+    {
+        uint64_t from = 0, to = 0;
+        if (m_failed || !m_mode.whole(v) || !m_mode.bits(v, &to)) return false;
+        const Key *last = m_keys.empty() ? nullptr : &m_keys.back();
+        const bool shown = last && last->checked && (last->keys == "(" || isOperator(last->keys)) && !chance(3);
+        if (shown && !m_mode.bits(last->shown, &from)) return false;
+        std::vector<int> flips;
+        for (int n = 0; n < 64; n++) if ((from ^ to) >> n & 1) flips.push_back(n);
+        if (flips.empty()) flips = { 5, 5 };                        // the number is there already, but nobody has entered it
+        std::shuffle(flips.begin(), flips.end(), m_random);
+        *keys = shown ? "" : "0";
+        for (int n : flips) *keys += " @" + std::to_string(n);
+        s_clicked++;
+        return true;
+    }
+    bool isOperator(const std::string &key) const
+    {
+        for (const auto &level : m_mode.operators) if (std::find(level.begin(), level.end(), key) != level.end()) return true;
+        return false;
     }
 
     Value operand(int depth, const std::string &op)
@@ -441,6 +474,7 @@ template <class Mode> class Session {
 
 public:
     static int s_read;                      // calculations read back from the history
+    static int s_clicked;                   // numbers made of bits
     Session(const Mode &mode, std::mt19937 &random) : m_mode(mode), m_random(random) {}
     const std::string &log() const { return m_log; }
 
@@ -497,6 +531,7 @@ public:
 }
 
 template <class Mode> int Session<Mode>::s_read = 0;
+template <class Mode> int Session<Mode>::s_clicked = 0;
 
 template <class Mode> static void check(const Mode &mode, int layout, int sessions)
 {
@@ -511,10 +546,11 @@ template <class Mode> static void check(const Mode &mode, int layout, int sessio
     std::sort(wrong.begin(), wrong.end(), [](const auto &a, const auto &b) { return a.size() < b.size(); });
     for (size_t i = 0; i < wrong.size() && i < 10; i++) FAIL_CHECK(wrong[i]);       // the shortest are the clearest
     CHECK(Session<Mode>::s_read > calculations / 2);
+    CHECK(Session<Mode>::s_clicked > sessions / 2);
     CHECK(calculations > sessions * 5);         // the model must not give up too often
-    std::printf("  %d calculations in %d sessions, wrong sessions: %d, read from the history: %d\n",
-                calculations, sessions, int(wrong.size()), Session<Mode>::s_read);
-    Session<Mode>::s_read = 0;
+    std::printf("  %d calculations in %d sessions, wrong sessions: %d, read from the history: %d, numbers made of bits: %d\n",
+                calculations, sessions, int(wrong.size()), Session<Mode>::s_read, Session<Mode>::s_clicked);
+    Session<Mode>::s_read = Session<Mode>::s_clicked = 0;
 }
 
 TEST_CASE("standard mode")   { check(DecimalMode(false), LAYOUT_STANDARD, 1000); }
@@ -593,7 +629,8 @@ TEST_CASE("the expression line says what = will calculate")
     static const char *const keys[] = {
         "0", "1", "2", "3", "5", "7", "9", "1", "2", "4", ".", "+", "-", "*", "/", "+", "-", "*", "/", "(", ")", "(", ")", "=", "=", "=",
         "%", "neg", "back", "back", "back", "ce", "c", "sqrt", "x^2", "1/x", "sin", "inv", "pi", "ms", "mr", "m+", "mc", "x^y", "mod", "hex", "dec", "oct",
-        "byte", "qword", "int", "exp", "fe", "rad", "deg", "n!", "ln", "and", "or", "lsh", "not", "A", "dat", "ave", "hyp" };
+        "byte", "qword", "int", "exp", "fe", "rad", "deg", "n!", "ln", "and", "or", "lsh", "not", "A", "dat", "ave", "hyp",
+        "@0", "@1", "@2", "@5", "@31", "@63" };
     std::mt19937 random(1);
     const DecimalMode mode(true);
     int exact = 0, begins = 0, errors = 0, read = 0;

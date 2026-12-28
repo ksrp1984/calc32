@@ -48,6 +48,11 @@ int  core_key(int ch, int key, int ctrl, int (*exists)(int idc, void *ctx), void
  * Empty if nothing has been typed */
 const char *core_expression(void);
 
+/* The bits of the number on the display, as Bin shows them. Returns how many there are: 64 in Dec, the chosen size in Hex, Oct
+ * and Bin, 0 if there is an error or the number does not fit into 64 bits. core_press(IDC_BIT_FIRST + n) flips bit n */
+enum { IDC_BIT_FIRST = 3000 };
+int core_bits(unsigned long long *bits);
+
 /* Puts a constant on the display; the expression shows its symbol. value: "6.62607015e-34", NULL: pi */
 void core_constant(const char *symbol, const char *value);
 

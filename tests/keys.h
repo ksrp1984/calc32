@@ -32,6 +32,7 @@ inline int keyId(const std::string &k)
         { "byte", IDC_RADIO_BYTE }, { "dat", IDC_BUTTON_DAT }, { "ave", IDC_BUTTON_AVE }, { "sum", IDC_BUTTON_SUM },
         { "s", IDC_BUTTON_S },
     };
+    if (k.size() > 1 && k[0] == '@') return IDC_BIT_FIRST + std::atoi(k.c_str() + 1);       // "@12": bit 12 of the number
     const auto i = t.find(k);
     if (i == t.end()) throw std::invalid_argument("unknown key " + k);
     return i->second;

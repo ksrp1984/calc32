@@ -51,10 +51,10 @@ The title bar is drawn by the window manager and is not affected.
 The `Constants` menu of the scientific mode is the table in `shared/app/constants.cpp`: a new constant is one more row. The
 expression shows its symbol. `test_app` checks the values against each other, e.g. R = k * Nₐ.
 
-## History and expression line
+## History, expression line, bits
 
-`Options -> History` or Ctrl+H, `Options -> Expression line` or Ctrl+E; without them the window looks like the original.
-Whether they are shown is saved, nothing else is written to disk.
+`Options -> History` or Ctrl+H, `Options -> Expression line` or Ctrl+E, `Options -> Bits of the number` or Ctrl+B; without them
+the window looks like the original. Whether they are shown is saved, nothing else is written to disk.
 
 `shared/core/calc_core.cpp` keeps the text every value came from next to the value; the calculation does not depend on it.
 An operand entered before a change of the number base is marked with the old one: `10[dec] + A`.
@@ -63,6 +63,10 @@ An operand entered before a change of the number base is marked with the old one
 * Expression line: `core_expression()` joins the texts of the pending operations and of the number on the display. After `=`
   or an error the text stays until the next number. The 0 that a sign at the beginning is subtracted from is left out:
   `(-3)`, unless it was typed.
+* Bits: `core_bits()` tells what Bin would show, `core_press(IDC_BIT_FIRST + n)` flips a bit. The new number takes the place of
+  the one on the display as if it was typed: without the fraction, after an operator it is the second number, after `=` a new
+  calculation begins. In Dec a negative number stays negative while its highest bit is 1; any other number has no sign, as when
+  Hex is switched to Dec. A number that does not fit into 64 bits has none.
 
 ## Tests
 

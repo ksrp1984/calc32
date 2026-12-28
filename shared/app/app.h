@@ -53,6 +53,7 @@ private:
     bool m_canPaste = true;
     bool m_history = false;                             // the history panel is open
     bool m_expression = false;                          // the expression line is shown
+    bool m_bits = false;                                // the bits of the number are shown
     bool m_statistics = false;                          // the statistics window is open
 };
 

@@ -28,3 +28,15 @@ static inline void num_from_int(calc_number_t *n, int v)
 {
     if (calc.base == IDC_RADIO_DEC) n->f = v; else n->i = v;
 }
+
+static inline bool num_to_bits(const calc_number_t *n, unsigned long long *bits)
+{
+    calc_number_t t = *n;
+    *bits = (unsigned long long)(calc.base == IDC_RADIO_DEC ? logic_dbl2int(&t) : t.i);
+    return true;
+}
+static inline void num_from_bits(calc_number_t *n, unsigned long long bits, bool negative)
+{
+    if (calc.base != IDC_RADIO_DEC) n->i = (INT64)bits;
+    else n->f = negative ? (double)(INT64)bits : (double)bits;
+}

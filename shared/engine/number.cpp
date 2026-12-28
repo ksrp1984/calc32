@@ -211,6 +211,23 @@ void apply_int_mask(calc_number_t *n)
     num_from_u64(n, (unsigned long long)num_to_i64(n) & mask);
 }
 
+// From -2^63, in two's complement, to 2^64 - 1
+bool num_to_bits(const calc_number_t *n, unsigned long long *bits)
+{
+    static const Rat low = [] { Rat r = power(Rat(2), Rat(63)); r.negate(); return r; }(), high = power(Rat(2), Rat(64));
+    try {
+        Rat r(*n);
+        r.trunc();
+        if (less(r, low) || !less(r, high)) return false;
+        *bits = toU64(r);
+        return true;
+    } catch (...) { return false; }
+}
+void num_from_bits(calc_number_t *n, unsigned long long bits, bool negative)
+{
+    if (negative) num_from_i64(n, (long long)bits); else num_from_u64(n, bits);
+}
+
 void num_change_base(calc_number_t *n, unsigned int from, unsigned int to)
 {
     if (from == IDC_RADIO_DEC && to != IDC_RADIO_DEC) apply_int_mask(n);

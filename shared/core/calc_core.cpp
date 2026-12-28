@@ -569,6 +569,34 @@ static void convert_text2number(calc_number_t *a)
     convert_text2number_2(a);
 }
 
+static bool is_bit(int idc) { return idc >= IDC_BIT_FIRST && idc < IDC_BIT_FIRST + 64; }
+
+int core_bits(unsigned long long *bits)
+{
+    calc_number_t n;
+    *bits = 0;
+    if (calc.is_nan) return 0;
+    text_is_result = function_result;                   /* as at the beginning of a command */
+    convert_text2number(&n);
+    const bool fits = !calc.is_nan && num_to_bits(&n, bits);
+    calc.is_nan = false;                                /* 99e+9999 is too large, but that is up to the next command */
+    if (!fits) return 0;
+    if (calc.base == IDC_RADIO_DEC) return 64;
+    return calc.size == IDC_RADIO_BYTE ? 8 : calc.size == IDC_RADIO_WORD ? 16 : calc.size == IDC_RADIO_DWORD ? 32 : 64;
+}
+
+/* As if the number with this bit changed was typed in place of the one on the display */
+static void flip_bit(int n)
+{
+    unsigned long long bits = 0;
+    convert_text2number(&calc.code);
+    num_to_bits(&calc.code, &bits);
+    const bool negative = calc.buffer[0] == '-' && bits >> 63;          /* -0.5 is 0 */
+    num_from_bits(&calc.code, bits ^ 1ULL << n, negative);
+    shown = expr_t();
+    display_rpn_result(&calc.code);
+}
+
 /* ---------- memory and modes ---------- */
 
 /* Hex, Oct, Bin: the number may not fit the chosen size: Not, x^2, or a number stored in a larger one */
@@ -1137,7 +1165,8 @@ static void core_command(int idc)
         stat_open = 1;
         break;
     default:
-        run_function(idc);
+        if (is_bit(idc)) flip_bit(idc - IDC_BIT_FIRST);
+        else             run_function(idc);
         break;
     }
     /* the number was edited: it is a new one, or the old one with another sign */
@@ -1173,6 +1202,8 @@ int core_enabled(int idc)
 {
     unsigned int x;
     int result = 1;
+    unsigned long long bits;
+    if (is_bit(idc)) return idc - IDC_BIT_FIRST < core_bits(&bits);
     /* if a button is in the table twice, the last entry wins */
     for (x = 0; x < SIZEOF(key2code); x++)
         if (key2code[x].idc == idc)

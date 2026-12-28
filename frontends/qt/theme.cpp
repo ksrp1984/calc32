@@ -42,7 +42,7 @@ QRgb mix(QRgb a, QRgb b, int percent)                   // of a
 
 const char *roleName(calc32::Role role)
 {
-    static const char *const names[] = { "", "red", "blue", "purple" };
+    static const char *const names[] = { "", "red", "blue", "purple", "faint" };
     return names[int(role)];
 }
 
@@ -79,5 +79,13 @@ void applyTheme(const calc32::Theme &c)
     // Qt does not draw border-bottom alone, the other sides need a style, too
     css += QStringLiteral("#expression { font-size: 12px; color: %1; border: 0px solid %2; border-bottom-width: 1px; }")
                .arg(hex(mix(c.text, c.base, 70)), hex(mix(c.text, c.base, 25)));
+    // The bits: cells without a frame, 1 on the colour of a selection. One that cannot be pressed recedes into the window
+    css += QStringLiteral("QPushButton[role=\"bit\"] { border: 0px; border-radius: 2px; margin: 1px; background: %1; color: %2; }"
+                          "QPushButton[role=\"bit\"]:checked { background: %3; color: %4; }"
+                          "QPushButton[role=\"bit\"]:hover { border: 1px solid %3; }"
+                          "QPushButton[role=\"bit\"]:disabled { background: %5; color: %6; }"
+                          "QLabel[role=\"faint\"] { font-size: 10px; color: %7; }")
+               .arg(hex(c.base), hex(mix(c.text, c.base, 75)), hex(mix(c.highlight, 0, 90)), hex(c.highlightText),
+                    hex(mix(c.base, c.window, 40)), hex(mix(c.disabled, c.window, 60)), hex(mix(c.text, c.window, 60)));
     qApp->setStyleSheet(css);
 }

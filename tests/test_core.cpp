@@ -265,10 +265,10 @@ TEST_CASE("integers")
 // All sequences of four keys: the number that goes on, here into the memory, is the one on the display
 TEST_CASE("the number on the display is the one that goes on")
 {
-    static const std::string both[2][14] = {
-        { "0", "2", ".", "+", "(", ")", "=", "neg", "sqrt", "back", "ce", "mr", "exp", "fe" },
-        { "0", "2", "A 1 2", "+", "(", ")", "=", "neg", "not", "back", "ce", "mr", "byte", "qword" } };
-    const size_t n = 14;
+    static const std::string both[2][15] = {
+        { "0", "2", ".", "+", "(", ")", "=", "neg", "sqrt", "back", "ce", "mr", "exp", "fe", "@1" },
+        { "0", "2", "A 1 2", "+", "(", ")", "=", "neg", "not", "back", "ce", "mr", "byte", "qword", "@1" } };
+    const size_t n = 15;
     int checked = 0, wrong = 0;
     for (const std::string base : { "dec ", "hex " }) for (size_t i = 0; i < n * n * n * n; i++) {
         const auto &keys = both[base == "hex "];
@@ -487,6 +487,270 @@ TEST_CASE("And, Or, Xor and Not in Dec")
         }
         const std::string typed = keys(x) + " " + op + (op == "not" ? "" : " " + keys(y) + " ="), got = run(I, typed);
         if (got != want.text() + "." && wrong++ < 10) FAIL_CHECK(typed << " " << got << ", not " << want.text());
+    }
+    CHECK(wrong == 0);
+}
+
+// ---------- the bits of the number ----------
+
+// "1B6B/64": the bits in Hex and how many can be pressed
+static std::string bits()
+{
+    unsigned long long b = 123;
+    const int count = core_bits(&b);
+    char text[40];
+    std::snprintf(text, sizeof(text), "%llX/%d", b, count);
+    return text;
+}
+
+static const struct { int layout; const char *keys, *display, *line, *bits; } bitTable[] = {
+    // the panel shows the whole part of the number
+    { I, "", "0.", "", "0/64" },                                { I, "7019.22", "7019.22", "7019.22", "1B6B/64" },
+    { S, "89.99 * 78 =", "7019.22", "89.99 * 78 =", "1B6B/64" },    { I, "0.99", "0.99", "0.99", "0/64" },
+    { I, "1000 log", "3.", "log(1000)", "3/64" },               { I, "1 exp 2", "1.e+2", "1e+2", "64/64" },
+    { I, "fe 5", "5.", "5", "5/64" },                           { I, "1 exp 40 neg", "1.e-40", "1e-40", "0/64" },
+    // a click flips one bit, the fraction is dropped
+    { I, "@0", "1.", "1", "1/64" },                             { I, "@4", "16.", "16", "10/64" },
+    { I, "7019.22 @0", "7018.", "7018", "1B6A/64" },            { S, "7019.22 @0 @0", "7019.", "7019", "1B6B/64" },
+    { I, "0.5 @0", "1.", "1", "1/64" },                         { I, "1. @1", "3.", "3", "3/64" },
+    { I, "1 exp 2 @0", "101.", "101", "65/64" },                { I, "5 exp @0", "4.", "4", "4/64" },
+    { I, "fe 5 @1", "7.e+0", "7e+0", "7/64" },                  { I, "1 @0", "0.", "", "0/64" },
+    { I, "0.3 @62", "4611686018427387904.", "4611686018427387904", "4000000000000000/64" },
+    // negative numbers in Dec: two's complement, and the sign stays while the highest bit is 1
+    { I, "5 neg", "-5.", "-5", "FFFFFFFFFFFFFFFB/64" },         { I, "5 neg @2", "-1.", "-1", "FFFFFFFFFFFFFFFF/64" },
+    { S, "5 neg @0", "-6.", "-6", "FFFFFFFFFFFFFFFA/64" },      { I, "1 neg @0", "-2.", "-2", "FFFFFFFFFFFFFFFE/64" },
+    { I, "7.5 neg", "-7.5", "-7.5", "FFFFFFFFFFFFFFF9/64" },    { I, "7.5 neg @1", "-5.", "-5", "FFFFFFFFFFFFFFFB/64" },
+    { I, "0.5 neg", "-0.5", "-0.5", "0/64" },                   { I, "0.5 neg @0", "1.", "1", "1/64" },
+    { I, "0.5 neg @63", "9223372036854775808.", "9223372036854775808", "8000000000000000/64" },
+    { I, "5 neg @63", "9223372036854775803.", "9223372036854775803", "7FFFFFFFFFFFFFFB/64" },
+    { I, "5 neg @63 @63", "18446744073709551611.", "18446744073709551611", "FFFFFFFFFFFFFFFB/64" },
+    { I, "9223372036854775808 neg", "-9223372036854775808.", "-9223372036854775808", "8000000000000000/64" },
+    { I, "9223372036854775808 neg @0", "-9223372036854775807.", "-9223372036854775807", "8000000000000001/64" },
+    { I, "9223372036854775808 neg @63", "0.", "", "0/64" },
+    { I, "9223372036854775808.5 neg", "-9223372036854775808.5", "-9223372036854775808.5", "8000000000000000/64" },
+    // a positive one stays positive, as after Hex and Dec
+    { I, "5 @63", "9223372036854775813.", "9223372036854775813", "8000000000000005/64" },
+    { I, "5 @63 @63", "5.", "5", "5/64" },                      { I, "hex 5 @63 dec", "9223372036854775813.", "9223372036854775813", "8000000000000005/64" },
+    { I, "18446744073709551615 @0", "18446744073709551614.", "18446744073709551614", "FFFFFFFFFFFFFFFE/64" },
+    { I, "18446744073709551615.9 @0", "18446744073709551614.", "18446744073709551614", "FFFFFFFFFFFFFFFE/64" },
+    // no bits, and a click does nothing
+    { I, "18446744073709551616 @0", "18446744073709551616.", "18446744073709551616", "0/0" },
+    { I, "9223372036854775809 neg @0", "-9223372036854775809.", "-9223372036854775809", "0/0" },
+    { I, "1 exp 30 @0", "1.e+30", "1e+30", "0/0" },             { I, "53 n! @0", "4.2748832840600255642980137533894e+69", "fact(53)", "0/0" },
+    { I, "99 exp 9999 @0", "99.e+9999", "99e+9999", "0/0" },    { I, "99 exp 9999 + 1 =", "Error", "99e+9999 +", "0/0" },
+    { I, "2 + 1 exp 30 @0 =", "1000000000000000000000000000002.", "2 + 1e+30 =", "0/0" },
+    { S, "1 / 0 = @3", "Error", "1 / 0 =", "0/0" },             { I, "1 / 0 = c @3", "8.", "8", "8/64" },
+    // after an operator the number on the display is changed and becomes the second one
+    { S, "5 +", "5.", "5 +", "5/64" },                          { S, "5 + @1", "7.", "5 + 7", "7/64" },
+    { S, "5 + @1 =", "12.", "5 + 7 =", "C/64" },                { S, "5 + @1 @1 =", "10.", "5 + 5 =", "A/64" },
+    { I, "5 + @1 - 2 =", "10.", "5 + 7 - 2 =", "A/64" },        { I, "5 + 3 @2 =", "12.", "5 + 7 =", "C/64" },
+    { I, "2 * 1 @0 =", "0.", "2 * 0 =", "0/64" },               { I, "2.5 * @0 =", "7.5", "2.5 * 3 =", "7/64" },
+    { S, "200 + 10 @0 % =", "222.", "200 + 11% =", "DE/64" },   { I, "2 + 3 ce @3 =", "10.", "2 + 8 =", "A/64" },
+    { I, "2 + 3 back @3 =", "10.", "2 + 8 =", "A/64" },         { I, "5 + hex @1 =", "C", "5[dec] + 7 =", "C/64" },
+    // after "=" or a function a new number begins
+    { S, "5 + 3 = @0", "9.", "9", "9/64" },                     { S, "5 + 3 = @0 =", "12.", "9 + 3 =", "C/64" },
+    { S, "5 + 3 = @0 + 1 =", "10.", "9 + 1 =", "A/64" },        { I, "9 sqrt @2 + 1 =", "8.", "7 + 1 =", "8/64" },
+    { I, "1000 log @0", "2.", "2", "2/64" },                    { I, "pi @2", "7.", "7", "7/64" },
+    { I, "2 * pi @2 =", "14.", "2 * 7 =", "E/64" },             { I, "7 ms c 2 + mr @3 =", "17.", "2 + 15 =", "11/64" },
+    // parentheses
+    { I, "2 ( @3", "8.", "2 * (8", "8/64" },                    { I, "2 ( @3 ) =", "16.", "2 * (8) =", "10/64" },
+    { I, "2 * ( 3 + @0 =", "10.", "2 * (3 + 2) =", "A/64" },    { I, "( 2 + 3 ) @0 * 2 =", "8.", "4 * 2 =", "8/64" },
+    { I, "1 + ( 2 + 3 ) @0 =", "5.", "1 + 4 =", "5/64" },       { I, "5 @0 ( 3 ) =", "12.", "4 * (3) =", "C/64" },
+    { I, "( @1 ) * 3 =", "6.", "(2) * 3 =", "6/64" },
+    // what is typed next begins a new number, as after a function; Back, which edits typed numbers, does nothing
+    { S, "12 @0 5", "5.", "5", "5/64" },                        { S, "12 @0 . 5", "0.5", "0.5", "0/64" },
+    { S, "12 @0 back", "13.", "13", "D/64" },                   { S, "12 @0 neg", "-13.", "-13", "FFFFFFFFFFFFFFF3/64" },
+    { I, "1 exp 2 @0 neg", "-101.", "-101", "FFFFFFFFFFFFFF9B/64" },    { S, "12 @0 ce", "0.", "", "0/64" },
+    { S, "2 + 12 @0 ce 1 =", "3.", "2 + 1 =", "3/64" },         { S, "12 @0 sqrt", "3.6055512754639892931192212674705", "sqrt(13)", "3/64" },
+    { I, "8 inv @0 x^2", "3.", "sqrt(9)", "3/64" },             // Inv is not used up
+    { S, "12 @0 ms c mr", "13.", "13", "D/64" },                { S, "12 @0 m+ m+ mr", "26.", "26", "1A/64" },
+    { I, "1 dat @1 dat sum", "4.", "4", "4/64" },
+    // Hex, Oct, Bin: as many as the size has
+    { I, "hex F F", "FF", "FF", "FF/64" },                      { I, "hex F F @8", "1FF", "1FF", "1FF/64" },
+    { I, "hex @63", "8000000000000000", "8000000000000000", "8000000000000000/64" },
+    { I, "hex dword @31", "80000000", "80000000", "80000000/32" },      { I, "hex dword 1 @32", "1", "1", "1/32" },
+    { I, "hex word 1 2 3 4 @15", "9234", "9234", "9234/16" },   { I, "hex word 1 2 3 4 @16", "1234", "1234", "1234/16" },
+    { I, "hex byte F F @7", "7F", "7F", "7F/8" },               { I, "hex byte F F @8", "FF", "FF", "FF/8" },
+    { I, "hex byte F F @0 + 1 =", "FF", "FE + 1 =", "FF/8" },   { I, "oct 7 @3", "17", "17", "F/64" },
+    { I, "bin 1 0 1 @1", "111", "111", "7/64" },                { I, "hex F F @0 1", "1", "1", "1/64" },
+    { I, "hex byte 5 neg", "FB", "FB", "FB/8" },                { I, "hex byte 5 neg @0", "FA", "FA", "FA/8" },
+    { I, "300 hex byte", "2C", "2C", "2C/8" },                  { I, "5 neg hex", "FFFFFFFFFFFFFFFB", "FFFFFFFFFFFFFFFB", "FFFFFFFFFFFFFFFB/64" },
+    { I, "7019.22 hex", "1B6B", "1B6B", "1B6B/64" },            { I, "1 exp 30 hex", "4674EDEA40000000", "4674EDEA40000000", "4674EDEA40000000/64" },
+    { I, "hex 1 2 3 4 ms byte mr", "34", "34", "34/8" },        { I, "hex F F F byte", "FF", "FF", "FF/8" },
+    { I, "hex F F F F F + byte -", "FF", "FFFFF -", "FF/8" },   { I, "hex F F F F F + byte - @0", "FE", "FFFFF - FE", "FE/8" },
+    { I, "32 n! + hex /", "AC18B9A580000000", "fact(32)[dec] /", "AC18B9A580000000/64" },
+    { I, "hex 5 / 0 = @1", "Error", "5 / 0 =", "0/0" },         { I, "5 neg @2 hex", "FFFFFFFFFFFFFFFF", "FFFFFFFFFFFFFFFF", "FFFFFFFFFFFFFFFF/64" },
+};
+
+TEST_CASE("bits of the number")
+{
+    for (const auto &k : bitTable) DYNAMIC_SECTION(k.keys << (k.layout == S ? " (standard)" : "")) {
+        CHECK(run(k.layout, k.keys) == k.display);
+        CHECK(std::string(core_expression()) == k.line);
+        CHECK(bits() == k.bits);
+        run(k.layout, "");
+        for (const std::string &key : splitKeys(k.keys)) { press(key); bits(); }    // looked at after every key
+        CHECK(std::string(core_display()) == k.display);
+        CHECK(std::string(core_expression()) == k.line);
+    }
+    SECTION("pasted, from the history, from the statistics, digit grouping") {
+        run(S, "");
+        core_paste("70+19=");
+        CHECK(bits() == "59/64");
+        press("+ 1 =");
+        core_history_load(1);
+        CHECK(bits() == "59/64");
+        press("@0");
+        CHECK(std::string(core_display()) == "88.");
+        run(I, "7 dat 9 dat");
+        core_stat_load(0);
+        CHECK(bits() == "7/64");
+        press("@3");
+        CHECK(std::string(core_display()) == "15.");
+        core_set_grouping(1);
+        press("1234567 @0");
+        CHECK(std::string(core_display()) == "1,234,566.");
+        core_set_grouping(0);
+    }
+    SECTION("conversion") {
+        run(LAYOUT_CONVERSION, "2 @0");
+        CHECK(bits() == "3/64");
+        core_set_layout(S);                                         // begins with 0
+        CHECK(bits() == "0/64");
+        press("@2");
+        CHECK(std::string(core_display()) == "4.");
+    }
+}
+
+// Each bit in each size: out of nothing, out of all ones and in the middle of others
+TEST_CASE("every bit")
+{
+    static const struct { const char *keys; int base, size; } modes[] = {
+        { "dec", 10, 64 }, { "hex", 16, 64 }, { "oct", 8, 64 }, { "bin", 2, 64 }, { "hex dword", 16, 32 }, { "bin word", 2, 16 }, { "oct byte", 8, 8 } };
+    auto text = [](unsigned long long n, int base) {
+        std::string s;
+        do s.insert(s.begin(), "0123456789ABCDEF"[n % unsigned(base)]); while (n /= unsigned(base));
+        return s;
+    };
+    for (const auto &m : modes) for (const unsigned long long whole : { 0ULL, ~0ULL, 0x123456789ABCDEFULL }) {
+        const unsigned long long start = m.size == 64 ? whole : whole & ((1ULL << m.size) - 1);
+        const std::string point = m.base == 10 ? "." : "";
+        for (int n = 0; n < 64; n++) {
+            CAPTURE(m.keys, start, n);
+            run(I, m.keys);
+            core_paste(text(start, m.base).c_str());
+            REQUIRE(core_display() == text(start, m.base) + point);
+            REQUIRE((core_press(IDC_BIT_FIRST + n) != 0) == (n < m.size));
+            REQUIRE(core_display() == text(n < m.size ? start ^ (1ULL << n) : start, m.base) + point);
+            press("@" + std::to_string(n));
+            REQUIRE(core_display() == text(start, m.base) + point);
+        }
+    }
+}
+
+// The whole part of a text like -1.25 or 1.e+40, calculated here
+struct Shown {
+    bool none = false, negative = false;                            // an error or too large; less than zero
+    unsigned long long value = 0;
+
+    explicit Shown(std::string s, int base)
+    {
+        if (s == "Error") { none = true; return; }
+        if (s[0] == '-') { negative = true; s.erase(0, 1); }
+        long exponent = 0;
+        const size_t e = base == 10 ? s.find('e') : std::string::npos;
+        if (e != std::string::npos) { exponent = std::atol(s.c_str() + e + 1); s.erase(e); }
+        const size_t point = s.find('.');
+        long digits = long(point == std::string::npos ? s.size() : point) + exponent;
+        if (point != std::string::npos) s.erase(point, 1);
+        for (long i = 0; i < digits && !none; i++) {
+            const char c = i < long(s.size()) ? s[size_t(i)] : '0';
+            const unsigned digit = unsigned(c <= '9' ? c - '0' : c - 'A' + 10);
+            none = value > (~0ULL - digit) / unsigned(base);
+            value = value * unsigned(base) + digit;
+        }
+        if (negative && value > 1ULL << 63) none = true;
+        if (value == 0) negative = false;
+    }
+    unsigned long long bits() const { return negative ? 0 - value : value; }
+};
+
+// Any keys and clicks: the panel is the number on the display, and a click changes one bit of it and nothing else
+TEST_CASE("the bits are the number on the display")
+{
+    static const char *const keys[] = {
+        "0", "1", "2", "3", "5", "7", "9", "9", ".", "A", "F", "exp", "neg", "neg", "back", "ce", "c", "+", "-", "*", "/", "mod", "and", "or",
+        "xor", "lsh", "x^y", "=", "=", "(", ")", "sqrt", "x^2", "inv", "log", "ln", "sin", "1/x", "n!", "int", "not", "%", "pi", "ms", "mr",
+        "m+", "hex", "dec", "dec", "oct", "bin", "byte", "word", "dword", "qword", "fe", "dms", "rad", "deg", "dat", "ave" };
+    std::mt19937 random(1);
+    int looks = 0, clicks = 0, negatives = 0, none = 0, wrong = 0;
+    auto base = [] { return core_checked(IDC_RADIO_HEX) ? 16 : core_checked(IDC_RADIO_OCT) ? 8 : core_checked(IDC_RADIO_BIN) ? 2 : 10; };
+    auto size = [&] {
+        return base() == 10 || core_checked(IDC_RADIO_QWORD) ? 64 : core_checked(IDC_RADIO_DWORD) ? 32 : core_checked(IDC_RADIO_WORD) ? 16 : 8;
+    };
+    for (int i = 0; i < 3000; i++) {
+        run(random() % 3 ? I : S, "");
+        std::string typed;
+        for (int n = 4 + int(random() % 16); n > 0; n--) {
+            const std::string before = core_display();
+            const Shown old(before, base());
+            if (random() % 4) {
+                const std::string key = keys[random() % (sizeof(keys) / sizeof(keys[0]))];
+                press(key);
+                typed += key + " ";
+            } else {
+                const int bit = int(random() % (random() % 3 ? 8 : 64));
+                typed += "@" + std::to_string(bit) + " ";
+                const bool possible = !old.none && bit < size(), pressed = core_press(IDC_BIT_FIRST + bit) != 0;
+                const Shown now(core_display(), base());
+                const unsigned long long want = old.bits() ^ (1ULL << bit);
+                const bool negative = old.negative && want >> 63;
+                clicks++;
+                negatives += old.negative;
+                const bool right = !possible ? !pressed && core_display() == before
+                                 : pressed && !now.none && now.bits() == want && now.negative == negative;
+                if (!right && wrong++ < 10) FAIL_CHECK(typed << "-> " << core_display());
+            }
+            const Shown now(core_display(), base());
+            unsigned long long b = 0;
+            const int count = core_bits(&b);
+            looks++;
+            none += now.none;
+            if ((count != (now.none ? 0 : size()) || (!now.none && b != now.bits())) && wrong++ < 10)
+                FAIL_CHECK(typed << "-> " << core_display() << " " << bits());
+        }
+    }
+    CHECK(wrong == 0);
+    CHECK(looks > 30000);
+    CHECK(clicks > 8000);
+    CHECK(negatives > 200);
+    CHECK(none > 2000);
+}
+
+// The calculator is the same whether the panel is looked at or not
+TEST_CASE("looking at the bits changes nothing")
+{
+    static const char *const keys[] = {
+        "0", "1", "2", "3", "7", "9", ".", "A", "exp", "neg", "back", "ce", "+", "-", "*", "/", "mod", "and", "lsh", "x^y", "=", "=", "(", ")",
+        "sqrt", "x^2", "inv", "log", "sin", "1/x", "n!", "int", "not", "%", "pi", "ms", "mr", "m+", "hex", "dec", "oct", "byte", "word", "fe", "@0", "@5" };
+    std::mt19937 random(1);
+    int wrong = 0;
+    for (int i = 0; i < 1000; i++) {
+        std::vector<std::string> session, seen[2];
+        for (int n = 4 + int(random() % 16); n > 0; n--) session.push_back(keys[random() % (sizeof(keys) / sizeof(keys[0]))]);
+        for (const bool look : { false, true }) {
+            run(I, "");
+            for (const std::string &k : session) {
+                if (look) { bits(); bits(); }
+                press(k);
+                if (look) bits();
+                seen[look].push_back(std::string(core_display()) + "|" + core_expression() + "|" + core_paren() + "|" + core_memory());
+            }
+        }
+        if (seen[0] == seen[1] || wrong++ >= 5) continue;
+        std::string typed;
+        for (const std::string &k : session) typed += k + " ";
+        FAIL_CHECK(typed);
     }
     CHECK(wrong == 0);
 }
@@ -897,6 +1161,7 @@ TEST_CASE("100,000 random key presses")
             const int category = rnd(int(conv_table_len)), from = rnd(4), to = rnd(4);
             core_convert(category, from, to);
         }
+        else if (r < 14) core_press(IDC_BIT_FIRST + rnd(64));
         else if (r < 200) core_press(IDC_BUTTON_7 + rnd(14));
         else core_press(IDC_RADIO_HEX + rnd(IDC_BUTTON_XrY - IDC_RADIO_HEX + 1));
         if (!*core_display()) FAIL("empty display after press " << i);
