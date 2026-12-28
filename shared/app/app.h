@@ -16,7 +16,7 @@ public:
 
     void command(int id) override;
     bool key(const KeyPress &press) override;
-    void choose(int combo, int index) override;
+    void choose(int list, int index) override;
     void menuOpening() override;
     void closed(Form form) override;
 
@@ -33,10 +33,10 @@ private:
     void refresh();
     State state() const;
     void copy();
-    void paste();
     void openStatistics();
     bool statisticsCommand(int id);
     bool has(int id) const;                             // is there such a control in the current mode
+    static int hasControl(int id, void *app);           // the same for core/
 
     Window    &m_window;
     Clipboard &m_clipboard;

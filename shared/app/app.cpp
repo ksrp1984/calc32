@@ -54,6 +54,8 @@ bool App::has(int id) const
     return std::any_of(m_page.controls.begin(), m_page.controls.end(), [id](const Control &c) { return c.id == id; });
 }
 
+int App::hasControl(int id, void *app) { return static_cast<const App *>(app)->has(id); }
+
 // ---------- mode, language, theme ----------
 
 void App::setLayout(int layout)
@@ -97,9 +99,9 @@ void App::setScale(int scale)
     refresh();
     if (scale == m_startScale) return;
     if (m_russian ? m_window.ask("Calc32", "Масштаб применится после перезапуска.\n"
-                                           "Число на табло, память и статистика не сохранятся.", "Перезапустить сейчас", "Позже")
+                                           "Число на табло, память, журнал и статистика не сохранятся.", "Перезапустить сейчас", "Позже")
                   : m_window.ask("Calc32", "The new scale takes effect after a restart.\n"
-                                           "The number, the memory and the statistics will not be kept.", "Restart now", "Later"))
+                                           "The number, the memory, the history and the statistics will not be kept.", "Restart now", "Later"))
         m_window.restart();
 }
 
@@ -168,7 +170,6 @@ State App::state() const
     setText(IDC_TEXT_MEMORY, core_memory());
     setText(IDC_BUTTON_DOT,  m_system.decimal);
     if (m_history) {
-        s[IDC_LIST_HISTORY].enabled = s[IDC_LIST_HISTORY].visible = s[IDC_BUTTON_CLEAR_HISTORY].visible = true;
         s[IDC_BUTTON_CLEAR_HISTORY].enabled = core_history_count() > 0;
         s[IDC_LIST_HISTORY].list = historyLines();
     }
@@ -237,7 +238,7 @@ void App::command(int id)
     case IDM_BITS:            togglePart(m_bits, "bits"); return;
     case IDC_BUTTON_CLEAR_HISTORY: core_history_clear(); break;
     case IDM_EDIT_COPY:       copy(); return;                       // keep the selection
-    case IDM_EDIT_PASTE:      paste(); break;
+    case IDM_EDIT_PASTE:      core_paste(m_clipboard.text().c_str(), hasControl, this); break;
     case IDM_HELP_ABOUT: {
         std::string text = aboutText(m_russian);
         text.replace(text.find("%1"), 2, m_system.toolkit);
@@ -264,11 +265,10 @@ bool App::key(const KeyPress &press)
         if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : ch == 'E' ? IDM_EXPRESSION : IDM_BITS);
         return true;
     }
-    const int id = core_key(press.ctrl ? 0 : ch, press.key, press.ctrl ? ch : 0,
-        [](int idc, void *self) { return int(static_cast<const App *>(self)->has(idc)); }, this);
+    const int id = core_key(press.ctrl ? 0 : ch, press.key, press.ctrl ? ch : 0, hasControl, this);
     if (!id) return false;
 
-    const bool repeatable = (!press.ctrl && ch >= '0' && ch <= '9') || press.key == CORE_KEY_BACK;
+    const bool repeatable = (ch >= '0' && ch <= '9') || press.key == CORE_KEY_BACK;
     if (press.repeat && !repeatable) return true;
     if (core_enabled(id)) m_window.flashButton(id);
     command(id);
@@ -287,29 +287,11 @@ void App::copy()
     m_clipboard.setText(s);
 }
 
-// Without the spaces around the number, no-break ones included
-void App::paste()
+void App::choose(int list, int index)
 {
-    std::string s = m_clipboard.text();
-    for (bool again = true; again; ) {
-        again = false;
-        for (const std::string space : { " ", "\t", "\r", "\n", "\v", "\f", "\xC2\xA0", "\xE2\x80\xAF" }) {
-            const size_t n = space.size();
-            if (s.compare(0, n, space) == 0) { s.erase(0, n); again = true; }
-            if (s.size() >= n && s.compare(s.size() - n, n, space) == 0) { s.erase(s.size() - n); again = true; }
-        }
-    }
-    core_paste(s.c_str());
-}
-
-void App::choose(int combo, int index)
-{
-    if (combo == IDC_LIST_HISTORY) { core_history_load(index); refresh(); return; }
-    const int n = int(std::find(combos, combos + Units::Count, combo) - combos);
-    if (n == Units::Count || !has(combo)) return;
-    m_units.choose(n, index);
+    if (list == IDC_LIST_HISTORY) core_history_load(index);
+    else                          m_units.choose(int(std::find(combos, combos + Units::Count, list) - combos), index);
     refresh();
-    if (n == Units::Category) m_window.focusKeys();
 }
 
 // ---------- statistics ----------
@@ -323,7 +305,7 @@ void App::openStatistics()
 
 bool App::statisticsCommand(int id)
 {
-    const int row = m_statistics ? m_window.selectedRow() : -1;
+    const int row = m_window.selectedRow();
     switch (id) {
     case IDC_BUTTON_RET:  m_window.activateForm(Form::Main); m_window.focusKeys(); return true;
     case IDC_BUTTON_LOAD: core_stat_load(row < 0 ? calc_stat_count() : row); return true;

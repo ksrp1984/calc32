@@ -8,7 +8,7 @@
 | `shared/engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
 | `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
-| `shared/app/` | Behaviour of the window without a window library; `resources.inc` is generated from the ReactOS `lang/*.rc` files |
+| `shared/app/` | Behaviour of the window without a window library; `resources.inc` is generated from the ReactOS `lang/*.rc` files by `tools/gen_resources.py`, which also corrects them |
 | `frontends/qt/` | The Qt frontend: draws what `shared/app` tells it and reports what the user does |
 | `tests/`, `tools/` | Tests; `tests/reactos-engine/` holds the original `double` engine for comparison, with a stand-in for `windows.h` |
 
@@ -68,6 +68,31 @@ An operand entered before a change of the number base is marked with the old one
   calculation begins. In Dec a negative number stays negative while its highest bit is 1; any other number has no sign, as when
   Hex is switched to Dec. A number that does not fit into 64 bits has none.
 
+## Typing and pasting
+
+As in Windows XP, whose rules can be read in the source of its successor
+([CalcInput.cpp](https://github.com/microsoft/calculator/blob/main/src/CalcManager/CEngine/CalcInput.cpp), MIT):
+
+* 32 digits, with the zeros after the point but without the one before it. The exponent has up to four; the sign can come before them.
+* A key that cannot do anything leaves no trace: `5 + ) - 3` and `5 + Exp - 3` are `5 - 3`.
+* A memory, angle or number base key, Inv and Hyp end the typing: `12 MC 3` is 3.
+
+Pasting presses the keys of the text, but reads decimal numbers whole: `-1 234,5e-7` in any system, with more digits than can be typed. A
+sign belongs to the number where a number is expected: `3*-2`. The sequences of XP work, too: `:c :e :m :p :q :r` and `\`.
+A text that takes more than three seconds is not a calculation: "Error".
+
+## The window on a desktop
+
+What the tests, which have no desktop, only imitate:
+
+* The window must not be without contents for a moment: Qt hides a window without a size, and the window manager then puts it at
+  another place.
+* The place that is saved is the one of the contents, not of the frame: under X11 there is no frame yet when the program starts.
+* The letters are 11 pixels high. KDE, and since Qt 6.5 GNOME, give buttons and labels their own font, which is stronger; it may be
+  as large as 13 pixels, because the places in the window have fixed sizes.
+* KDE gives a new colour scheme, style or font to the programs that are running. Then the theme is applied again.
+* At a scale such as 110% a child that fills its background is rounded up to a larger area and can cover the frame around it.
+
 ## Tests
 
     cd build && ctest --output-on-failure
@@ -81,21 +106,24 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 
 * `test_core` - known answers, comparison with libm, 100,000 random key presses for stability; after every sequence of
   four keys the number on the display must be the one that goes on
+* `test_input` - typing numbers against a model of the rules above, copying, pasting: every random text must do the same as its keys
 * `test_logic` - random calculations against an independent model of the buttons, compared after every key: parentheses,
   repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. Every entry of the history is calculated
   again from its text, and the expression line after every key. `test_engines` and `test_golden` compare engines that share the
   button logic and cannot see a mistake in it
-* `test_units` - the size of every unit of the conversion mode against its definition
+* `test_units` - the size of every unit of the conversion mode, under the name that the user reads, against its definition
 * `test_precision` - functions checked to the 30th digit against MPFR (built only if `libmpfr-dev` is installed)
 * `test_engines` - 6,000 random sessions: Ratpack against the original ReactOS engine, within `double` precision
 * `test_golden` - 2,500 recorded sessions of the original ReactOS Calc (`golden.txt`), compared after every key press.
   Checks the button logic together with the original engine. Sessions where the original crashed or printed NaN
   are left out; numbers may differ by 2e-14 because of different libm versions
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
-* `test_app` - behaviour of the window with a fake window, clipboard and settings: keyboard, menus, clipboard, statistics,
-  unit conversion, themes, scales, languages, saved settings, overlapping controls
+* `test_app` - behaviour of the window with a fake window, clipboard and settings: every key in every mode, every button by what is
+  written on it, all texts, colours and places, menus, clipboard, statistics, unit conversion, themes, scales, languages, saved
+  settings, overlapping controls; a random user
 * `test_install` - installing and uninstalling with umask 022, 027 and 077
-* `test_ui` - the same through the real Qt window: mouse, selection, fonts, colours, cut off texts (no display needed)
+* `test_ui` - the same through the real Qt window: every button, mouse, focus, selection, fonts, colours, cut off texts, objects left in
+  the memory (no display needed). A random user again: the window must show what `shared/app` tells it. ctest runs it at 100%, 110% and 150%
 
 Memory checks: `cmake -S . -B build-asan -DSANITIZE=ON`.
 Window screenshots: `mkdir -p shots; SCREENSHOTS=$PWD/shots QT_QPA_PLATFORM=offscreen ./test_ui`.

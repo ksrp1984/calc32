@@ -69,7 +69,7 @@ void store(calc_number_t *c, Rat &r)
         if (a.negative()) a.negate();
         if (e > MAX_EXP10 + 50 || !less(a, limit)) { calc.is_nan = true; return; }
     }
-    if (r.zero() || e < -MAX_EXP10) { c->r.reset(); return; }
+    if (r.zero() || e < -MAX_EXP10 - 20) { c->r.reset(); return; }      // 1.4e-9999 is not 0
     r.settle();
     c->r = std::make_shared<const RatHolder>(r.p);
     r.p = nullptr;
@@ -230,10 +230,8 @@ void num_from_bits(calc_number_t *n, unsigned long long bits, bool negative)
 
 void num_change_base(calc_number_t *n, unsigned int from, unsigned int to)
 {
+    // Hex, Oct and Bin have no sign, so on the way back the number stays as it is, as in XP
     if (from == IDC_RADIO_DEC && to != IDC_RADIO_DEC) apply_int_mask(n);
-    // Hex, Oct and Bin have no sign, so the way back is always unsigned, as in XP
-    if (from != IDC_RADIO_DEC && to == IDC_RADIO_DEC)
-        calculate(n, [&] { return fromU64(toU64(Rat(*n))); });
 }
 
 void convert_real_integer(unsigned int base) { num_change_base(&calc.code, calc.base, base); }
@@ -242,24 +240,21 @@ void convert_real_integer(unsigned int base) { num_change_base(&calc.code, calc.
 static Rat parse(std::string s)
 {
     std::string e;
-    const bool neg = !s.empty() && s[0] == '-';
-    if (neg) s.erase(0, 1);
     bool eneg = false;
     const size_t i = s.find('e');
     if (i != std::string::npos) {
         e = s.substr(i + 1);
         s.erase(i);
-        if (!e.empty() && (e[0] == '+' || e[0] == '-')) { eneg = e[0] == '-'; e.erase(0, 1); }
+        eneg = e[0] == '-';
+        if (eneg || e[0] == '+') e.erase(0, 1);
     }
     Rat r;
-    e.erase(0, e.find_first_not_of('0'));
-    if (e.find_first_not_of("0123456789") != std::string::npos) throw CALC_E_DOMAIN;
     if (e.size() > 5) {
         if (eneg) return r;                 // 0
         throw CALC_E_OVERFLOW;
     }
     destroyrat(r.p);
-    r.p = StringToRat(neg, std::wstring(s.begin(), s.end()), eneg, std::wstring(e.begin(), e.end()), RADIX, PRECISION);
+    r.p = StringToRat(false, std::wstring(s.begin(), s.end()), eneg, std::wstring(e.begin(), e.end()), RADIX, PRECISION);
     if (r.p == nullptr) throw CALC_E_DOMAIN;
     return r;
 }
@@ -286,9 +281,6 @@ static std::string small_number(const Rat &r, const std::string &usual, bool sci
 {
     Rat m(r);
     if (m.negative()) m.negate();
-    Rat tenth(1); tenth.div(Rat(10));
-    if (!less(m, tenth)) return usual;
-
     const std::wstring sci = RatToString(m.p, NumberFormat::Scientific, RADIX, PRECISION);
     const size_t e = sci.find(L"e-");
     if (e == std::wstring::npos) return usual;
@@ -449,13 +441,13 @@ void rpn_not(calc_number_t *c)  { unary(c, [](Rat &r) { r = whole(r); r.add(Rat(
 
 void rpn_fact(calc_number_t *c)
 {
-    unary(c, [](Rat &r) {
-        // fractional values use the gamma function, as in XP
-        if (less(Rat(3248), r) || less(r, Rat(-1000))) throw CALC_E_OVERFLOW;
-        factrat(&r.p, RADIX, PRECISION);
-        if (!decimal() && r.exp10() > 40) throw CALC_E_OVERFLOW;
-    });
-    if (!decimal() && !calc.is_nan) apply_int_mask(c);
+    if (!decimal()) {
+        unsigned long long r = 1;                       // from 66! on the lowest 64 bits are 0
+        for (unsigned long long n = (unsigned long long)num_to_i64(c); n > 1 && r; n--) r *= n;
+        num_from_i64(c, (long long)r);
+        return;
+    }
+    unary(c, [](Rat &r) { factrat(&r.p, RADIX, PRECISION); });      // of a fraction: the gamma function, as in XP
 }
 
 static void int_or_real(calc_number_t *c, int power_of)

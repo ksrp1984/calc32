@@ -46,6 +46,29 @@ const char *roleName(calc32::Role role)
     return names[int(role)];
 }
 
+// The fonts of the desktop are stronger than ours and welcome, but the places in the window have fixed sizes: larger letters would be cut off
+static void limitFonts()
+{
+    const int largest = 13;                             // 10 points
+    for (const char *kind : { "QPushButton", "QRadioButton", "QCheckBox", "QLabel", "QListView", "QMenuBar" }) {
+        QFont f = QApplication::font(kind);
+        if (QFontInfo(f).pixelSize() <= largest) continue;
+        f.setPixelSize(largest);
+        QApplication::setFont(f, kind);
+    }
+}
+
+static const calc32::Theme *applied;                    // and what Qt had then
+static QPointer<QStyle> style;
+static QPalette palette;
+
+const calc32::Theme *lostTheme()
+{
+    if (applied && (QApplication::style() != style || QApplication::palette() != palette)) return applied;
+    limitFonts();
+    return nullptr;
+}
+
 void applyTheme(const calc32::Theme &c)
 {
     qApp->setStyleSheet(QString());
@@ -76,6 +99,8 @@ void applyTheme(const calc32::Theme &c)
                           "QPushButton[role=\"red\"]:disabled, QPushButton[role=\"blue\"]:disabled,"
                           "QPushButton[role=\"purple\"]:disabled { color: %5; }")
                .arg(hex(c.text), hex(c.red), hex(c.blue), hex(c.purple), hex(c.disabled));
+    if (*look(c).button)                                // a border of our own leaves no room around the text; those of the calculator have a fixed size
+        css += QStringLiteral("QMessageBox QPushButton { min-width: 57px; padding: 4px 8px; }");
     // Qt does not draw border-bottom alone, the other sides need a style, too
     css += QStringLiteral("#expression { font-size: 12px; color: %1; border: 0px solid %2; border-bottom-width: 1px; }")
                .arg(hex(mix(c.text, c.base, 70)), hex(mix(c.text, c.base, 25)));
@@ -88,4 +113,9 @@ void applyTheme(const calc32::Theme &c)
                .arg(hex(c.base), hex(mix(c.text, c.base, 75)), hex(mix(c.highlight, 0, 90)), hex(c.highlightText),
                     hex(mix(c.base, c.window, 40)), hex(mix(c.disabled, c.window, 60)), hex(mix(c.text, c.window, 60)));
     qApp->setStyleSheet(css);
+    limitFonts();                                       // the style sheet has brought back the fonts of the desktop
+
+    applied = &c;
+    style = QApplication::style();
+    palette = QApplication::palette();
 }

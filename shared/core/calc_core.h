@@ -28,7 +28,6 @@ const char *core_display(void);
 const char *core_paren(void);
 const char *core_memory(void);
 void core_copy_text(char *dst, int size);
-void core_paste(const char *text);
 int  core_grouping(void);
 void core_set_grouping(int on);
 
@@ -43,6 +42,9 @@ enum {
 /* Keyboard: ch is an upper-case character, key is a CORE_KEY_* code, ctrl is a letter pressed with Ctrl.
  * exists() tells whether the current mode has the button. Returns IDC_* or 0. */
 int  core_key(int ch, int key, int ctrl, int (*exists)(int idc, void *ctx), void *ctx);
+
+/* Text from the clipboard: numbers in any usual form, and what the keyboard does for the other characters */
+void core_paste(const char *text, int (*exists)(int idc, void *ctx), void *ctx);
 
 /* What has been typed of the current calculation, UTF-8: "((2 + 3) + 4) * 2", after "=": "((2 + 3) + 4) * 2 =".
  * Empty if nothing has been typed */

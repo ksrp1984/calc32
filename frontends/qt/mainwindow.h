@@ -17,6 +17,7 @@ public:
     QWidget *control(int id) const { return m_controls.value(id); }
     QDialog *statDialog() const;
     bool restartRequested() const { return m_restart; }
+    void restorePlace();
 
     void setEvents(calc32::Events *events) override { m_events = events; }
     void setTheme(const calc32::Theme &theme) override;
@@ -34,6 +35,7 @@ public:
     int selectedRow() const override;
 
 protected:
+    bool event(QEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
     void closeEvent(QCloseEvent *e) override;
     bool eventFilter(QObject *o, QEvent *e) override;

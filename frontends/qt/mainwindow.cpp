@@ -73,7 +73,16 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
 
     number->setParent(frame);
     number->setFrameStyle(QFrame::NoFrame);
+    number->setAutoFillBackground(false);                       // the frame does it; at 110% this one would cover the lower edge
     number->setGeometry(1, height + 1, field.width() - 2, field.height() - height - 2);
+}
+
+// The list draws the background, not its viewport: at 110% that one gets a pixel larger and would cover the frame
+static void drawBackground(QListWidget *list)
+{
+    list->viewport()->setAutoFillBackground(false);
+    list->setAutoFillBackground(true);
+    list->setBackgroundRole(QPalette::Base);
 }
 
 QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
@@ -97,17 +106,20 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         box->setMaxVisibleItems(16);
         connect(box, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
                 [this, id](int index) { if (m_events) m_events->choose(id, index); });
+        box->installEventFilter(this);
         w = box;
         break;
     }
     case Kind::List: {
         auto *list = new QListWidget(parent);
+        drawBackground(list);
         connect(list, &QListWidget::itemDoubleClicked, this, [this] { command(IDC_BUTTON_LOAD); });
         w = list;
         break;
     }
     case Kind::History: {
         auto *list = new HistoryList(parent);
+        drawBackground(list);
         connect(list, &QListWidget::itemDoubleClicked, this,
                 [this, id, list](QListWidgetItem *item) { if (m_events) m_events->choose(id, list->row(item)); });
         // only one of them is highlighted, for the display see eventFilter
@@ -184,6 +196,7 @@ void MainWindow::buildForm(Form form, const calc32::Page &page)
     }
     contents->setFixedSize(page.width, page.height);
     setCentralWidget(contents);                                 // deletes the old one
+    contents->show();                                           // now, or the window has no size for a moment, disappears and comes back at another place
     setWindowTitle(fromUtf8(page.title));
     layout()->setSizeConstraint(QLayout::SetFixedSize);
     placeBroom();
@@ -209,7 +222,9 @@ void MainWindow::openStatistics(const calc32::Page &page)
         m_statControls.clear();
         if (m_events) m_events->closed(Form::Statistics);
     });
-    m_stat->move(x() + width() + 12, y());
+    // to the right of the main window, but not outside the screen
+    const int gap = 12;
+    m_stat->move(qMin(x() + width() + gap, screen()->availableGeometry().right() - page.width - gap), y());
     m_stat->show();
 }
 
@@ -230,6 +245,7 @@ void MainWindow::activateForm(Form form)
 
 void MainWindow::buildMenu(const std::vector<calc32::Menu> &menu)
 {
+    for (const QAction *old : menuBar()->actions()) old->menu()->deleteLater();         // clear() leaves them in the memory
     menuBar()->clear();
     m_actions.clear();
     for (const calc32::Menu &m : menu) {
@@ -293,7 +309,7 @@ void MainWindow::showControl(QWidget *w, const calc32::ItemState &state)
         setDisplay(fromUtf8(state.text));
         setExpression(fromUtf8(state.expression));
     } else if (auto *b = qobject_cast<QAbstractButton *>(w)) {
-        if (b->isCheckable()) b->setChecked(state.checked);
+        b->setChecked(state.checked);
         b->setText(withoutAccessKeys(fromUtf8(state.text)));
     } else if (auto *l = qobject_cast<QLabel *>(w)) {
         l->setText(fromUtf8(state.text));
@@ -309,7 +325,8 @@ void MainWindow::showControl(QWidget *w, const calc32::ItemState &state)
             if (shown != lines) { box->clear(); box->addItems(lines); }
             box->setCurrentIndex(state.current);
         } else if (auto *list = qobject_cast<QListWidget *>(w)) {
-            if (list->count() != lines.size()) { list->clear(); list->addItems(lines); }    // otherwise keep the selection
+            if (list->count() != lines.size()) { list->clear(); list->addItems(lines); }
+            for (int i = 0; i < list->count(); i++) list->item(i)->setText(lines[i]);       // F-E; the selection stays
         }
     }
 }
@@ -392,11 +409,28 @@ int MainWindow::selectedRow() const
 
 // ---------- the user ----------
 
+bool MainWindow::event(QEvent *e)
+{
+    const QEvent::Type t = e->type();
+    if (t == QEvent::ThemeChange || t == QEvent::StyleChange || t == QEvent::ApplicationPaletteChange || t == QEvent::ApplicationFontChange)
+        QTimer::singleShot(0, this, [this] { if (auto *theme = lostTheme()) setTheme(*theme); });       // now Qt is still busy with the change
+    return QMainWindow::event(e);
+}
+
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
     if (o == menuBar()) {
         if (e->type() == QEvent::Resize) placeBroom();
         return false;
+    }
+    // after a unit was chosen its list has the focus and takes letters, arrows and Space; the number is for the calculator
+    if (qobject_cast<QComboBox *>(o)) {
+        auto *key = e->type() == QEvent::KeyPress ? static_cast<QKeyEvent *>(e) : nullptr;
+        const QChar c = key && !key->text().isEmpty() ? key->text().at(0) : QChar();
+        if (!c.isPrint() || c.isLetter() || c.isSpace()) return false;
+        setFocus();
+        keyPressEvent(key);
+        return true;
     }
     if (e->type() == QEvent::MouseButtonPress)                  // the display is chosen now
         if (auto *history = centralWidget()->findChild<HistoryList *>()) history->clearSelection();
@@ -435,9 +469,18 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
     if (!m_events->key(press)) QMainWindow::keyPressEvent(e);
 }
 
+// Where the window was closed, if there still is a screen. It is the place of the contents: under X11 the frame comes later,
+// and with the place of the frame the window would be a title bar higher at every start
+void MainWindow::restorePlace()
+{
+    const QVariant pos = QSettings().value(QStringLiteral("pos"));
+    const QRect place(pos.toPoint() / (m_percent / 100.0), sizeHint());
+    if (pos.isValid() && QGuiApplication::screenAt(QPoint(place.center().x(), place.top()))) setGeometry(place);
+}
+
 void MainWindow::closeEvent(QCloseEvent *e)
 {
-    QSettings().setValue(QStringLiteral("pos"), pos() * (m_percent / 100.0));
+    QSettings().setValue(QStringLiteral("pos"), geometry().topLeft() * (m_percent / 100.0));
     if (m_events) m_events->closed(Form::Main);
     QMainWindow::closeEvent(e);
 }

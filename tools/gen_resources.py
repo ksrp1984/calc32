@@ -2,6 +2,26 @@
 """Layout, menus and texts from ReactOS lang/*.rc -> shared/app/resources.inc
    gen_resources.py <base/applications/calc directory>"""
 import re, sys, os
+# What is wrong there: two items with the same access key, the name of the program, units under the names of others
+MENU = {
+    'C&onversion': '&Conversion', '&Dword\\tF2': 'Dwo&rd\\tF2', '&About ReactOS Calc': '&About Calc32',
+    '&Копировать\\tCtrl-C': '&Копировать\\tCtrl+C', 'Вст&авить\\tCtrl-V': 'Вст&авить\\tCtrl+V',
+}
+STRINGS = {
+    'en': { 'IDS_VELOCITY_CMS_SECOND': 'Centimeters/second' },
+    'ru': {
+        'IDS_VELOCITY_CMS_SECOND': 'сантиметр в секунду',           # was "in an hour"
+        'IDS_AREA_SE': 'сэ',                                        # was the square shaku
+        'IDS_POWER_HORSEPOWER': 'лошадиная сила (британская)',      # the Russian one is metric, 735.5 W
+        'IDS_TEMPERATURE_RANKINE': 'градус (по шкале Ранкина)',
+        'IDS_ANGLE_ARCMINUTES': 'угловая минута', 'IDS_ANGLE_ARCSECONDS': 'угловая секунда',
+        # Japanese and Korean measures, as they are called in Russian
+        'IDS_LENGTH_SUN': 'сун', 'IDS_LENGTH_SHAKU': 'сяку', 'IDS_LENGTH_KEN': 'кэн', 'IDS_LENGTH_CHOU': 'тё',
+        'IDS_AREA_SQUARE_SHAKU': 'квадратный сяку', 'IDS_AREA_CHOU': 'тё', 'IDS_VOLUME_GOU': 'го', 'IDS_VOLUME_TO': 'то',
+        'IDS_WEIGHT_MONME': 'моммэ', 'IDS_WEIGHT_KIN': 'кин', 'IDS_WEIGHT_KAN': 'кан',
+        'IDS_AREA_PYEONG': 'пхён', 'IDS_AREA_DANBO': 'танбо', 'IDS_AREA_JEONGBO': 'чонбо',
+    },
+}
 src = sys.argv[1]; out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'shared', 'app', 'resources.inc')
 def cstr(s): return '"%s"' % s
 def parse(lang):
@@ -49,10 +69,11 @@ with open(out, 'w', encoding='utf-8') as f:
             f.write('};\n')
         for n, items in m.items():
             f.write(f'static const MenuItem menu_{n.lower()}_{sfx}[] = {{\n')
-            for k, t, i in items: f.write(f'    {{ MENU_{k}, {cstr(t)}, {i} }},\n')
+            for k, t, i in items: f.write(f'    {{ MENU_{k}, {cstr(MENU.get(t, t))}, {i} }},\n')
             f.write('};\n')
         f.write(f'static const Str strings_{sfx}[] = {{\n')
-        for k, v in s.items(): f.write(f'    {{ {k}, {cstr(v)} }},\n')
+        for k, v in s.items():
+            if 'CURRENCY' not in k: f.write(f'    {{ {k}, {cstr(STRINGS[sfx].get(k, v))} }},\n')      # they are left out
         f.write('};\n#define DLG(n) { n, int(sizeof(n)/sizeof(n[0])),\n')
         f.write(f'static const Lang lang_{sfx} = {{ {{\n')
         for n in ('SCIENTIFIC', 'STANDARD', 'CONVERSION', 'STAT'):

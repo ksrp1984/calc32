@@ -51,8 +51,12 @@ The last two come from the limits of `double` rather than from a mistake in the 
 Rounded or old values replaced by the exact ones: astronomical unit, parsec, electronvolt, BTU, psi, millimeter of mercury,
 cubic foot and yard, US bushel, oil barrel, foot per hour, danbo, jeongbo.
 
+Some names were wrong, too; `tools/gen_resources.py` corrects them. "Centimeters/hour" was a centimeter per second. In Russian the se
+was called "хэйхо сяку", which is a square shaku, a unit 1080 times smaller; a "лошадиная сила" is metric, 735.5 W, while this one is
+British, 745.7 W; and most Japanese and Korean measures were misspelled.
+
 The currencies are left out. They were the ones replaced by the euro, at the official fixed rates, two of them written
-wrongly (drachma, lats). `test_units` compares every unit with its definition; the original table is kept in
+wrongly (drachma, lats). `test_units` compares every unit, under the name that the user reads, with its definition; the original table is kept in
 `tests/reactos-engine` for the recording.
 
 Setting `calc_fixes = 0` brings back the original behaviour of the button logic; `test_golden` runs this way.

@@ -31,11 +31,6 @@ INT_OP(mod_i, int_mod(u64(a), u64(b)))
 INT_OP(pow_i, int_pow(u64(a), u64(b)))
 INT_OP(shl_i, u64(b) > 63 ? 0 : u64(a) << b)
 INT_OP(shr_i, u64(b) > 63 ? 0 : u64(a) >> b)
-static void root_i(calc_number_t *r, const calc_number_t *a, const calc_number_t *b)
-{
-    op_root(r, a, b);                               // Ratpack returns an exact root as an integer
-    if (!calc.is_nan) num_from_i64(r, num_to_i64(r));
-}
 
 // ---------- percent ----------
 
@@ -74,7 +69,7 @@ static const struct {
     { 6, op_div,  div_i,   div_p      },
     { 6, op_mod,  mod_i,   nullptr    },
     { 7, op_pow,  pow_i,   nullptr    },
-    { 7, op_root, root_i,  nullptr    },
+    { 7, op_root, op_root, nullptr    },
 };
 
 void run_operator(calc_node_t *result, calc_node_t *a, calc_node_t *b, unsigned int operation)
@@ -90,12 +85,7 @@ void run_operator(calc_node_t *result, calc_node_t *a, calc_node_t *b, unsigned 
         op = operator_list[operation].op_i;
     if (op == nullptr) { calc.is_nan = true; return; }      // 5 Mod 3 %
 
-    calc_number_t x = a->number, y = b->number;
-    if (a_dec != b_dec) {                                   // the base was changed between the operands
-        if (!a_dec) num_change_base(&x, a->base, IDC_RADIO_DEC);
-        if (!b_dec) num_change_base(&y, b->base, IDC_RADIO_DEC);
-    }
-    op(&r, &x, &y);
+    op(&r, &a->number, &b->number);                         // the base may have changed between them: 5 + Hex 3
     if (calc.is_nan) return;
     if (!b_dec) apply_int_mask(&r);
     result->number = r;

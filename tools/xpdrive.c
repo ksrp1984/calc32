@@ -154,10 +154,12 @@ static int start(void)
     if (!findTop()) { fprintf(stderr,"calculator window or its display not found\n"); return 0; }
     return 1;
 }
+static int byName(const char *s);
 static int setMode(int m)
 {
     if (mode==m) return 1;
     if (!modeId[m]) return 0;
+    if (mode>=0) byName("c");                   /* the display is found by its number, not by "Cannot divide by zero" */
     press(modeId[m]);
     Sleep(150); if (!findTop()) return 0;
     mode=m; return 1;
@@ -228,10 +230,10 @@ int wmain(int argc, WCHAR **argv)
         line[strcspn(line,"\r\n")]=0; if (!*line||*line=='#') continue;
         if (n && n%200==0) { stop(); fprintf(stderr,"\r%d",n); }
         if (!proc && !start()) { fputs("# FAILED: restart\n",out); break; }
-        if (!setMode(line[0]-'0')) { fputs("# FAILED: mode\n",out); break; }
+        if (!setMode(line[0]-'0') && (stop(), !start() || !setMode(line[0]-'0'))) { fputs("# FAILED: mode\n",out); break; }
         fprintf(out,"%s\n",line); n++;
         if (mode) { radio("dec"); radio("deg"); uncheck("inv"); uncheck("hyp"); if (strstr(line,"sin")||strstr(line,"cos")||strstr(line,"tan")) angle(); }
-        byName("mc"); byName("c");
+        byName("c"); byName("mc"); byName("c");         /* after an error MC does nothing */
         for (char *t=strtok(line+2," ");t;t=strtok(0," ")) {
             int r=byName(t);
             if (r<0) { fputs("NOKEY\t",out); lost++; break; }

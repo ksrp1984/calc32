@@ -75,6 +75,12 @@ inline bool toDouble(const std::string &s, double *value)
     return !s.empty() && *end == '\0';
 }
 
+// With the buttons of the scientific mode
+inline void paste(const std::string &text)
+{
+    core_paste(text.c_str(), [](int idc, void *) { return int(idc != IDC_BUTTON_SQRT && idc != IDC_BUTTON_PERCENT); }, nullptr);
+}
+
 // Known state before every test
 inline void prepare(int fixes = 1)
 {

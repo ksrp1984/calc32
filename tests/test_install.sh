@@ -14,6 +14,13 @@ for u in 022 027 077; do
     closed=$(find "$T/$u" -type d ! -perm -005; find "$T/$u" -type f ! -perm -004)
     [ -z "$closed" ] || fail "umask $u, unreadable: $closed"
     [ -x "$T/$u/usr/local/bin/calc32" ] || fail "program missing"
+    S=$T/$u/usr/local/share
+    grep -qx "Exec=calc32" "$S/applications/calc32.desktop" && grep -qx "Icon=calc32" "$S/applications/calc32.desktop" || fail "menu entry"
+    for n in 16 22 24 32 48 64 128 256; do                          # width and height are the bytes 16 to 23 of a PNG file
+        size=$(od -An -j16 -N8 -tu4 --endian=big "$S/icons/hicolor/${n}x$n/apps/calc32.png" | xargs)
+        [ "$size" = "$n $n" ] || fail "the icon of $n pixels has $size"
+    done
+    [ -s "$S/icons/hicolor/scalable/apps/calc32.svg" ] || fail "no icon for other sizes"
     touch "$T/$u/usr/local/share/applications/other.desktop"        # not our file
     drop $u >/dev/null || fail "uninstall, umask $u"
     [ -f "$T/$u/usr/local/share/applications/other.desktop" ] || fail "removed a file that is not ours"

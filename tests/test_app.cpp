@@ -1,5 +1,6 @@
 // Behaviour of the window without a window library: the calculator talks to a fake window, clipboard and settings.
 #include "app.h"
+#include "constants.h"
 #include "layout.h"
 #include "themes.h"
 #include "calc_core.h"
@@ -7,6 +8,13 @@
 #include "keys.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <set>
+#include <sstream>
+#include <tuple>
 
 using namespace calc32;
 
@@ -20,7 +28,7 @@ struct FakeWindow : Window {
     std::vector<Menu> menu;
     State state;
     bool statisticsOpen = false;
-    int row = -1, builds = 0, statisticsBuilds = 0, focused = 0;
+    int row = -1, builds = 0, statisticsBuilds = 0, menuBuilds = 0, focused = 0;
     Form active = Form::Main;
     std::vector<int> flashed;
 
@@ -28,13 +36,14 @@ struct FakeWindow : Window {
     void setTheme(const Theme &t) override { theme = t.key; }
     void buildForm(Form form, const Page &page) override
     {
-        if (form == Form::Main) { main = page; builds++; } else { statistics = page; statisticsOpen = true; statisticsBuilds++; }
+        if (form == Form::Main) { main = page; builds++; }
+        else { CHECK_FALSE(statisticsOpen); statistics = page; statisticsOpen = true; statisticsBuilds++; }
         active = form;
     }
     void closeStatistics() override { statisticsOpen = false; }
     void activateForm(Form form) override { active = form; }
     void focusKeys() override { focused++; }
-    void buildMenu(const std::vector<Menu> &m) override { menu = m; }
+    void buildMenu(const std::vector<Menu> &m) override { menu = m; menuBuilds++; }
     void showState(const State &s) override { state = s; }
     void flashButton(int id) override { flashed.push_back(id); }
     void showAbout(const std::string &name, const std::string &version, const std::string &text) override { about = name + " " + version + "\n" + text; }
@@ -114,6 +123,13 @@ struct Calculator {
     bool enabled(int id) const { return window.state.at(id).enabled; }
     bool visible(int id) const { return window.state.at(id).visible; }
     bool checked(int id) const { return window.state.at(id).checked; }
+    std::set<int> chosen() const                        // the checked items of the menus
+    {
+        std::set<int> ids;
+        for (const auto &i : window.state) if (i.second.checked) ids.insert(i.first);
+        for (const Control &control : window.main.controls) ids.erase(control.id);
+        return ids;
+    }
 };
 }
 
@@ -131,6 +147,11 @@ TEST_CASE("start")
         CHECK_FALSE(w.state.at(IDM_VIEW_GROUP).checked);
         CHECK(w.main.title == "Calc32");
     }
+    SECTION("the window can live longer than the calculator") {
+        FakeWindow w; FakeClipboard c; FakeSettings s;
+        { App app(w, c, s, { ".", ",", false, "" }); CHECK(w.events == &app); }
+        CHECK(w.events == nullptr);
+    }
     SECTION("with saved settings") {
         Calculator c(LAYOUT_SCIENTIFIC, { { "theme", "dark" }, { "language", "en" }, { "UseSep", "true" } });
         CHECK(core_layout() == LAYOUT_SCIENTIFIC);
@@ -142,8 +163,12 @@ TEST_CASE("start")
         CHECK(c.checked(IDM_LANGUAGE_FIRST + 2));
     }
     SECTION("digits are not grouped if saved so") {
-        Calculator c(LAYOUT_STANDARD, { { "UseSep", "false" } });
-        CHECK_FALSE(c.checked(IDM_VIEW_GROUP));
+        for (const char *no : { "false", "0", "" }) {
+            Calculator c(LAYOUT_STANDARD, { { "UseSep", no } });
+            CHECK_FALSE(c.checked(IDM_VIEW_GROUP));
+        }
+        Calculator c(LAYOUT_STANDARD, { { "UseSep", "1" } });
+        CHECK(c.checked(IDM_VIEW_GROUP));
     }
     SECTION("with damaged settings") {
         Calculator c(77, { { "theme", "no such theme" }, { "language", "xx" } });
@@ -151,6 +176,86 @@ TEST_CASE("start")
         CHECK(c.window.theme == "light");
         CHECK(c.checked(IDM_LANGUAGE_FIRST));               // as in the system
         CHECK(c.inMenu("Обычный"));
+    }
+}
+
+// With the mouse one goes by what is written on the buttons
+TEST_CASE("the captions")
+{
+    using Lines = std::vector<std::pair<const char *, const char *>>;       // what to press, what is shown then
+    const Lines all = {
+        { "7 8 9 4 5 6 1 2 3 0", "7894561230," }, { "1 2 , 5 * 8 =", "100," }, { "6 + 3 =", "9," }, { "6 - 3 =", "3," }, { "6 / 3 =", "2," },
+        { "4 1/x", "0,25" }, { "5 +/-", "-5," }, { "1 2 Back", "1," }, { "6 + 3 CE 4 =", "10," }, { "7 C", "0," },
+        { "5 MS C MR", "5," }, { "5 MS 2 M+ MR", "7," }, { "5 MS MC 3 MR", "0," } };
+    const Lines simple = { { "9 Sqrt", "3," }, { "2 0 0 + 1 0 % =", "220," } };
+    const Lines scientific = {
+        { "3 0 sin", "0,5" }, { "6 0 cos", "0,5" }, { "4 5 tan", "1," }, { "0 , 5 Inv sin", "30," }, { "1 Hyp sin", "1,1752..." }, { "1 0 ln", "2,3025..." },
+        { "1 0 0 log", "2," }, { "3 x^2", "9," }, { "3 x^3", "27," }, { "2 x^y 3 =", "8," }, { "5 n!", "120," }, { "pi", "3,1415..." }, { "2 , 7 Int", "2," },
+        { "1 , 5 dms", "1,3" }, { "5 F-E", "5,e+0" }, { "5 Exp 2", "5,e+2" }, { "2 * ( 3 + 4 ) =", "14," }, { "7 Mod 4 =", "3," }, { "6 And 3 =", "2," },
+        { "6 Or 3 =", "7," }, { "6 Xor 3 =", "5," }, { "6 Lsh 3 =", "48," }, { "0 Not", "-1," },
+        { "3 Dat 5 Dat Ave", "4," }, { "Sum", "8," }, { "s", "1,4142..." },
+        { "Hex A B C D E F", "ABCDEF" }, { "1 0 Hex", "A" }, { "1 0 Oct", "12" }, { "1 0 Bin", "1010" }, { "Hex F F Dec", "255," } };
+    const Lines russian = {
+        { "Радианы pi cos", "-1," }, { "Грады 1 0 0 sin", "1," }, { "Градусы 9 0 sin", "1," }, { "Hex 8_байт 0 Not", "FFFFFFFFFFFFFFFF" },
+        { "Hex 4_байт 0 Not", "FFFFFFFF" }, { "Hex 2_байт 0 Not", "FFFF" }, { "Hex 1_байт 0 Not", "FF" } };
+    const Lines english = {
+        { "Radians pi cos", "-1," }, { "Gradians 1 0 0 sin", "1," }, { "Degrees 9 0 sin", "1," }, { "Hex Qword 0 Not", "FFFFFFFFFFFFFFFF" },
+        { "Hex Dword 0 Not", "FFFFFFFF" }, { "Hex Word 0 Not", "FFFF" }, { "Hex Byte 0 Not", "FF" } };
+    const Lines conversion[] = { { { "3 Convert", "3," } }, { { "3 Конвертировать", "3," } } };
+
+    for (int layout = 0; layout < 3; layout++) for (bool inRussian : { false, true }) {
+        Calculator c(layout, {}, inRussian);
+        std::set<int> pressed;
+        auto button = [](const Control &control) { return control.kind == Kind::Button || control.kind == Kind::Radio || control.kind == Kind::Check; };
+        auto press = [&](std::string caption) {
+            std::replace(caption.begin(), caption.end(), '_', ' ');
+            for (const Control &control : c.window.main.controls) {         // in Hex the first C is the digit
+                if (!button(control) || c.window.state.at(control.id).text != caption || !c.enabled(control.id) || !c.visible(control.id)) continue;
+                pressed.insert(control.id);
+                c.window.events->command(control.id);
+                return;
+            }
+            FAIL("no button " << caption);
+        };
+        auto check = [&](const Lines &lines) {
+            for (const auto &line : lines) {
+                INFO("mode " << layout << ": " << line.first);
+                if (layout == LAYOUT_SCIENTIFIC) c.window.events->command(IDC_RADIO_DEC);
+                c.window.events->command(IDC_BUTTON_CANC);
+                std::istringstream captions(line.first);
+                for (std::string caption; captions >> caption; ) {
+                    if (caption == "Dat" && !c.window.statisticsOpen) press("Sta");
+                    press(caption);
+                }
+                const std::string result = line.second;
+                CHECK(c.lcd().substr(0, result.find("...")) == result.substr(0, result.find("...")));
+            }
+        };
+        check(all);
+        check(layout == LAYOUT_SCIENTIFIC ? scientific : simple);
+        if (layout == LAYOUT_SCIENTIFIC) check(inRussian ? russian : english);
+        if (layout == LAYOUT_CONVERSION) check(conversion[inRussian]);
+        for (const Control &control : c.window.main.controls) {
+            INFO("mode " << layout << ": " << control.text);
+            if (button(control)) CHECK(pressed.count(control.id));          // all were pressed
+        }
+    }
+
+    for (bool inRussian : { false, true }) {
+        Calculator c(LAYOUT_SCIENTIFIC, {}, inRussian);
+        auto press = [&c](const std::string &caption) {
+            for (const Control &control : c.window.statistics.controls) if (control.text == caption) { c.window.events->command(control.id); return; }
+            FAIL("no button " << caption);
+        };
+        c.press(IDC_BUTTON_STA);
+        c.type("3"); c.press(IDC_BUTTON_DAT);
+        c.type("5"); c.press(IDC_BUTTON_DAT);
+        CHECK(c.window.active == Form::Statistics);
+        press("RET");  CHECK(c.window.active == Form::Main);
+        c.window.row = 0;
+        press("LOAD"); CHECK(c.lcd() == "3,");
+        press("CD");   CHECK(c.window.state.at(IDC_LIST_STAT).list == std::vector<std::string> { "5" });
+        press("CAD");  CHECK(c.window.state.at(IDC_LIST_STAT).list.empty());
     }
 }
 
@@ -179,11 +284,16 @@ TEST_CASE("keyboard")
     CHECK_FALSE(c.key(0));
 
     SECTION("keys that are held down") {
-        c.key(CORE_KEY_ESCAPE);
-        KeyPress five; five.ch = '5'; five.repeat = true;
-        c.window.events->key(five); c.window.events->key(five);
-        CHECK(c.lcd() == "55,");                            // digits repeat
-        c.key(CORE_KEY_BACK, true);
+        for (char digit : { '9', '0', '5' }) {
+            c.key(CORE_KEY_ESCAPE);
+            KeyPress held; held.ch = digit; held.repeat = true;
+            for (int i = 0; i < 2; i++) c.window.events->key(held);
+            CHECK(c.lcd() == (digit == '0' ? std::string("0,") : std::string(2, digit) + ","));     // digits repeat
+        }
+        KeyPress zero; zero.ch = '0'; zero.repeat = true;
+        c.window.events->key(zero);
+        CHECK(c.lcd() == "550,");
+        for (int i = 0; i < 2; i++) c.key(CORE_KEY_BACK, true);
         CHECK(c.lcd() == "5,");                             // so does Backspace
         c.type("+");
         KeyPress equals; equals.ch = '=';
@@ -192,6 +302,92 @@ TEST_CASE("keyboard")
         equals.repeat = true;
         CHECK(c.window.events->key(equals));                // used, but nothing happens
         CHECK(c.lcd() == "10,");
+        c.choose("Инженерный");
+        KeyPress open; open.ch = '(';
+        for (int i = 0; i < 3; i++) { c.window.events->key(open); open.repeat = true; }
+        CHECK(c.window.state.at(IDC_TEXT_PARENT).text == "(=1");
+    }
+}
+
+// The table from the help of the Windows XP calculator. Modes: S standard, C conversion, D scientific with Dec, H Hex, O Oct, B Bin.
+// *: only while the statistics window is open
+TEST_CASE("every key")
+{
+    static const struct { const char *keys; int code; const char *ctrl; int id; const char *modes; } table[] = {
+        { "0", 0, "", IDC_BUTTON_0, "SCDHOB" },     { "1", 0, "", IDC_BUTTON_1, "SCDHOB" },     { "2", 0, "", IDC_BUTTON_2, "SCDHO" },
+        { "3", 0, "", IDC_BUTTON_3, "SCDHO" },      { "4", 0, "", IDC_BUTTON_4, "SCDHO" },      { "5", 0, "", IDC_BUTTON_5, "SCDHO" },
+        { "6", 0, "", IDC_BUTTON_6, "SCDHO" },      { "7", 0, "", IDC_BUTTON_7, "SCDHO" },      { "8", 0, "", IDC_BUTTON_8, "SCDH" },
+        { "9", 0, "", IDC_BUTTON_9, "SCDH" },       { "aA", 0, "", IDC_BUTTON_A, "H" },         { "bB", 0, "", IDC_BUTTON_B, "H" },
+        { "cC", 0, "", IDC_BUTTON_C, "H" },         { "dD", 0, "", IDC_BUTTON_D, "H" },         { "eE", 0, "", IDC_BUTTON_E, "H" },
+        { "fF", 0, "", IDC_BUTTON_F, "H" },         { ".,", 0, "", IDC_BUTTON_DOT, "SCD" },     { "+", 0, "", IDC_BUTTON_ADD, "SCDHOB" },
+        { "-", 0, "", IDC_BUTTON_SUB, "SCDHOB" },   { "*", 0, "", IDC_BUTTON_MULT, "SCDHOB" },  { "/", 0, "", IDC_BUTTON_DIV, "SCDHOB" },
+        { "=", 0, "", IDC_BUTTON_EQU, "SCDHOB" },   { "%", 0, "", IDC_BUTTON_PERCENT, "SC" },   { "%", 0, "", IDC_BUTTON_MOD, "DHOB" },
+        { "@", 0, "", IDC_BUTTON_SQRT, "SC" },      { "@", 0, "", IDC_BUTTON_Xe2, "DHOB" },     { "rR", 0, "", IDC_BUTTON_RX, "SCD" },
+        { "(", 0, "", IDC_BUTTON_LEFTPAR, "DHOB" }, { ")", 0, "", IDC_BUTTON_RIGHTPAR, "DHOB" }, { "&", 0, "", IDC_BUTTON_AND, "DHOB" },
+        { "|", 0, "", IDC_BUTTON_OR, "DHOB" },      { "^", 0, "", IDC_BUTTON_XOR, "DHOB" },     { "<", 0, "", IDC_BUTTON_LSH, "DHOB" },
+        { "~", 0, "", IDC_BUTTON_NOT, "DHOB" },     { ";", 0, "", IDC_BUTTON_INT, "D" },        { "hH", 0, "", IDC_CHECK_HYP, "DHOB" },
+        { "iI", 0, "", IDC_CHECK_INV, "DHOB" },     { "lL", 0, "", IDC_BUTTON_LOG, "D" },       { "mM", 0, "", IDC_BUTTON_DMS, "D" },
+        { "nN", 0, "", IDC_BUTTON_LN, "D" },        { "pP", 0, "", IDC_BUTTON_PI, "D" },        { "sS", 0, "", IDC_BUTTON_SIN, "D" },
+        { "oO", 0, "", IDC_BUTTON_COS, "D" },       { "tT", 0, "", IDC_BUTTON_TAN, "D" },       { "vV", 0, "", IDC_BUTTON_FE, "D" },
+        { "xX", 0, "", IDC_BUTTON_EXP, "D" },       { "yY", 0, "", IDC_BUTTON_XeY, "DHOB" },    { "#", 0, "", IDC_BUTTON_Xe3, "DHOB" },
+        { "!", 0, "", IDC_BUTTON_NF, "DHOB" },
+        { "", 0, "M", IDC_BUTTON_MS, "SCDHOB" },    { "", 0, "R", IDC_BUTTON_MR, "SCDHOB" },    { "", 0, "P", IDC_BUTTON_MP, "SCDHOB" },
+        { "", 0, "L", IDC_BUTTON_MC, "SCDHOB" },    { "", 0, "S", IDC_BUTTON_STA, "DHOB" },     { "", 0, "A", IDC_BUTTON_AVE, "*DHOB" },
+        { "", 0, "T", IDC_BUTTON_SUM, "*DHOB" },    { "", 0, "D", IDC_BUTTON_S, "*DHOB" },
+        { "", CORE_KEY_INSERT, "", IDC_BUTTON_DAT, "*DHOB" },   { "", CORE_KEY_RETURN, "", IDC_BUTTON_EQU, "SCDHOB" },
+        { "", CORE_KEY_ESCAPE, "", IDC_BUTTON_CANC, "SCDHOB" }, { "", CORE_KEY_DELETE, "", IDC_BUTTON_CE, "SCDHOB" },
+        { "", CORE_KEY_BACK, "", IDC_BUTTON_BACK, "SCDHOB" },   { "", CORE_KEY_F9, "", IDC_BUTTON_SIGN, "SCDHOB" },
+        { "", CORE_KEY_F5, "", IDC_RADIO_HEX, "DHOB" },         { "", CORE_KEY_F6, "", IDC_RADIO_DEC, "DHOB" },
+        { "", CORE_KEY_F7, "", IDC_RADIO_OCT, "DHOB" },         { "", CORE_KEY_F8, "", IDC_RADIO_BIN, "DHOB" },
+        { "", CORE_KEY_F2, "", IDC_RADIO_DEG, "D" },            { "", CORE_KEY_F3, "", IDC_RADIO_RAD, "D" },
+        { "", CORE_KEY_F4, "", IDC_RADIO_GRAD, "D" },           { "", CORE_KEY_F12, "", IDC_RADIO_QWORD, "HOB" },
+        { "", CORE_KEY_F2, "", IDC_RADIO_DWORD, "HOB" },        { "", CORE_KEY_F3, "", IDC_RADIO_WORD, "HOB" },
+        { "", CORE_KEY_F4, "", IDC_RADIO_BYTE, "HOB" },
+    };
+    const std::string all = "SCDHOB";
+    for (char mode : all) for (bool statistics : { false, true }) {
+        if (statistics && (mode == 'S' || mode == 'C')) continue;
+        std::map<std::tuple<int, int, bool>, int> expected;             // code, character, with Ctrl -> the button
+        for (const auto &t : table) {
+            const std::string modes = t.modes;
+            if (modes.find(mode) == std::string::npos || (modes[0] == '*' && !statistics)) continue;
+            if (t.code) expected[{ t.code, 0, false }] = t.id;
+            for (const char *p = t.keys; *p; p++) expected[{ 0, *p, false }] = t.id;
+            for (const char *p = t.ctrl; *p; p++) expected[{ 0, *p, true }] = t.id;
+        }
+        std::vector<std::tuple<int, int, bool>> keys;
+        for (int ch = 32; ch < 127; ch++) keys.push_back({ 0, ch, false });
+        for (int ch = 'A'; ch <= 'Z'; ch++) keys.push_back({ 0, ch, true });
+        for (int code : { 0, 1, 9, 13, 8, 27, 32, 45, 46, 112 }) keys.push_back({ code, 0, false });
+        for (int code = CORE_KEY_F2; code <= CORE_KEY_F12; code++) keys.push_back({ code, 0, false });
+        for (const auto &k : keys) {
+            const auto i = expected.find(k);
+            Calculator c(mode == 'S' ? LAYOUT_STANDARD : mode == 'C' ? LAYOUT_CONVERSION : LAYOUT_SCIENTIFIC);
+            if (mode == 'H') c.press(IDC_RADIO_HEX);
+            if (mode == 'O') c.press(IDC_RADIO_OCT);
+            if (mode == 'B') c.press(IDC_RADIO_BIN);
+            if (statistics) c.press(IDC_BUTTON_STA);
+            CAPTURE(mode, statistics, std::get<0>(k), std::get<1>(k), std::get<2>(k));
+            const std::string before = c.lcd();
+            const State old = c.window.state;
+            KeyPress press;
+            press.key = std::get<0>(k);
+            press.ch = char(std::get<1>(k));
+            press.ctrl = std::get<2>(k);
+            const bool used = c.window.events->key(press);
+            if (press.ctrl && (press.ch == 'H' || press.ch == 'E' || press.ch == 'B')) { CHECK(used); continue; }   // the panels
+            if (i == expected.end()) {
+                CHECK(c.window.flashed.empty());
+                CHECK(c.lcd() == before);
+            } else {
+                CHECK(used);
+                REQUIRE(c.window.flashed.size() == 1);
+                CHECK(c.window.flashed[0] == i->second);
+                for (int id : { IDC_RADIO_HEX, IDC_RADIO_DEC, IDC_RADIO_OCT, IDC_RADIO_BIN, IDC_RADIO_DEG, IDC_RADIO_RAD, IDC_RADIO_GRAD,
+                                IDC_RADIO_QWORD, IDC_RADIO_DWORD, IDC_RADIO_WORD, IDC_RADIO_BYTE, IDC_CHECK_INV, IDC_CHECK_HYP })
+                    if (i->second == id) CHECK(c.checked(id));
+            }
+        }
     }
 }
 
@@ -243,10 +439,11 @@ TEST_CASE("menu")
 
     CHECK_FALSE(c.inMenu("Вызов справки"));                 // there is no help file
     c.choose("О программе");
-    CHECK(c.window.about.find("Calc32 " CALC_VERSION "\n") == 0);
+    CHECK(c.window.about.find("Calc32 " CALC_VERSION "\nКлассический калькулятор") == 0);
     CHECK(c.window.about.find("Toolkit 1.0") != std::string::npos);
     c.choose("English");
     c.choose("About");
+    CHECK(c.window.about.find("Calc32 " CALC_VERSION "\nClassic calculator") == 0);
     CHECK(c.window.about.find("GNU LGPL 2.1 or later. Toolkit 1.0.") != std::string::npos);
 }
 
@@ -263,6 +460,137 @@ TEST_CASE("menu height")
         CHECK(options.items.size() == 7);                    // three submenus, a separator, History, Expression line, Bits
         for (const Menu &menu : bar)
             CHECK(std::count_if(menu.items.begin(), menu.items.end(), [](const Menu &m) { return !m.text.empty(); }) <= 12);
+    }
+}
+
+// The letter after "&", small ones and capitals are the same key: "D&word" and "&Word" are both "w"
+static std::string accessKey(const std::string &text)
+{
+    const size_t i = text.find('&');
+    if (i == std::string::npos) return "";
+    const unsigned char c = text[i + 1], next = text[i + 2];
+    if (c < 0x80) return std::string(1, char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+    if (c == 0xD0 && next >= 0x90 && next < 0xA0) return { char(0xD0), char(next + 0x20) };     // from "А" to "П"
+    if (c == 0xD0 && next >= 0xA0 && next < 0xB0) return { char(0xD1), char(next - 0x20) };     // from "Р" to "Я"
+    return text.substr(i + 1, 2);
+}
+
+// Alt+V, D must not have two meanings
+static void differentLetters(const std::vector<Menu> &items, const std::string &where)
+{
+    std::map<std::string, std::string> letters;
+    for (const Menu &m : items) {
+        const std::string letter = accessKey(m.text);
+        if (!letter.empty()) {
+            INFO(where << ": " << letter << " in " << letters[letter] << " and " << m.text);
+            CHECK(letters[letter].empty());
+            letters[letter] = m.text;
+        }
+        differentLetters(m.items, m.text);
+    }
+}
+
+TEST_CASE("access keys of the menus")
+{
+    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true })
+        differentLetters(menuBar(layout, decimal, russian), "menu bar");
+}
+
+static void collect(const std::vector<Menu> &items, std::vector<Menu> &all)
+{
+    for (const Menu &m : items) { all.push_back(m); collect(m.items, all); }
+}
+
+TEST_CASE("the items of the menus")
+{
+    using Texts = std::pair<std::string, std::string>;                                      // English, Russian
+    std::map<int, Texts> texts = {
+        { IDM_EDIT_COPY, { "&Copy\tCtrl+C", "&Копировать\tCtrl+C" } },      { IDM_EDIT_PASTE, { "&Paste\tCtrl+V", "Вст&авить\tCtrl+V" } },
+        { IDM_VIEW_STANDARD, { "S&tandard", "&Обычный" } },                 { IDM_VIEW_SCIENTIFIC, { "&Scientific", "&Инженерный" } },
+        { IDM_VIEW_CONVERSION, { "&Conversion", "П&еревод величин" } },     { IDM_VIEW_GROUP, { "Group d&igits", "Группировать &цифры" } },
+        { IDM_VIEW_HEX, { "&Hex\tF5", "&Шестнадцатеричный\tF5" } },         { IDM_VIEW_DEC, { "&Decimal\tF6", "&Десятичный\tF6" } },
+        { IDM_VIEW_OCT, { "&Octal\tF7", "&Восьмеричный\tF7" } },            { IDM_VIEW_BIN, { "&Binary\tF8", "Двои&чный\tF8" } },
+        { IDM_VIEW_DEG, { "D&egrees\tF2", "&Градусы\tF2" } },               { IDM_VIEW_RAD, { "&Radians\tF3", "Радиа&ны\tF3" } },
+        { IDM_VIEW_GRAD, { "&Gradians\tF4", "Гр&ады\tF4" } },               { IDM_VIEW_QWORD, { "&Qword\tF12", "&8 байт\tF12" } },
+        { IDM_VIEW_DWORD, { "Dwo&rd\tF2", "&4 байт\tF2" } },                { IDM_VIEW_WORD, { "&Word\tF3", "&2 байт\tF3" } },
+        { IDM_VIEW_BYTE, { "B&yte\tF4", "&1 байт\tF4" } },                  { IDM_HELP_ABOUT, { "&About Calc32", "&О программе" } },
+        { IDM_HISTORY, { "&History\tCtrl+H", "&Журнал\tCtrl+H" } },         { IDM_EXPRESSION, { "&Expression line\tCtrl+E", "&Строка выражения\tCtrl+E" } },
+        { IDM_BITS, { "&Bits of the number\tCtrl+B", "&Биты числа\tCtrl+B" } },
+        { IDM_LANGUAGE_FIRST, { "Same as system", "Как в системе" } },      { IDM_LANGUAGE_FIRST + 1, { "Русский", "Русский" } },
+        { IDM_LANGUAGE_FIRST + 2, { "English", "English" } } };
+    const Texts themeNames[] = { { "Light", "Светлая" }, { "Dark", "Тёмная" }, { "Classic", "Классическая" } };
+    const char *const scaleNames[] = { "100%", "125%", "150%", "200%" };
+    const char *const themeKeys[] = { "light", "dark", "classic" };                         // as they are saved
+    REQUIRE((themeCount == 3 && scaleCount == 4));
+    for (int i = 0; i < themeCount; i++) { texts[IDM_THEME_FIRST + i] = themeNames[i]; CHECK(std::string(themes[i].key) == themeKeys[i]); }
+    for (int i = 0; i < scaleCount; i++) texts[IDM_SCALE_FIRST + i] = { scaleNames[i], scaleNames[i] };
+    const std::vector<Texts> withItems = { { "&Edit", "&Правка" }, { "&View", "В&ид" }, { "&Constants", "&Константы" }, { "&Options", "П&араметры" },
+                                           { "&Help", "&Справка" }, { "&Theme", "&Тема" }, { "&Language", "&Язык" }, { "&Scale", "&Масштаб" } };
+
+    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
+        const std::vector<Menu> bar = menuBar(layout, decimal, russian);
+        const bool scientific = layout == LAYOUT_SCIENTIFIC;
+        std::vector<Menu> all;
+        std::set<int> ids;
+        std::vector<std::string> titles, expected;
+        for (const Menu &menu : bar) titles.push_back(menu.text);
+        for (const Menu &m : bar[bar.size() - 2].items) if (!m.items.empty()) titles.push_back(m.text);
+        for (const Texts &t : withItems) if (scientific || t.first != "&Constants") expected.push_back(russian ? t.second : t.first);
+        CHECK(titles == expected);
+
+        for (const Menu &menu : bar)                                                        // for the constants see below
+            if (menu.text != withItems[2].first && menu.text != withItems[2].second) collect(menu.items, all);
+        for (const Menu &m : all) {
+            INFO("mode " << layout << ", " << (russian ? "Russian" : "English") << ": " << m.text);
+            const bool group = !m.items.empty();
+            CHECK(m.exclusive == group);                                                    // themes, languages, scales
+            CHECK(m.checkable == (m.id && m.id != IDM_EDIT_COPY && m.id != IDM_EDIT_PASTE && m.id != IDM_HELP_ABOUT));
+            if (!m.id) { CHECK(m.text.empty() == !group); continue; }                       // a separator
+            CHECK(ids.insert(m.id).second);                                                 // only once
+            REQUIRE(texts.count(m.id));
+            CHECK(m.text == (russian ? texts[m.id].second : texts[m.id].first));
+        }
+        const std::set<int> angles = { IDM_VIEW_DEG, IDM_VIEW_RAD, IDM_VIEW_GRAD }, sizes = { IDM_VIEW_QWORD, IDM_VIEW_DWORD, IDM_VIEW_WORD, IDM_VIEW_BYTE },
+                            bases = { IDM_VIEW_HEX, IDM_VIEW_DEC, IDM_VIEW_OCT, IDM_VIEW_BIN };
+        for (const auto &t : texts) {
+            INFO("mode " << layout << ": " << t.second.first);
+            CHECK(bool(ids.count(t.first)) == (angles.count(t.first) ? scientific && decimal : sizes.count(t.first) ? scientific && !decimal
+                                               : bases.count(t.first) ? scientific : true));
+        }
+        CHECK(bar.back().items.size() == 1);                                                // there is no help file
+        for (const Control &c : mainPage(layout, russian, true, true, true).controls)       // the menu of the number and of the history
+            for (const Menu &m : c.menu) {
+                CHECK((!m.checkable && (m.id == IDM_EDIT_COPY || m.id == IDM_EDIT_PASTE)));
+                CHECK(m.text == (russian ? texts[m.id].second : texts[m.id].first));
+            }
+    }
+}
+
+// "Hex\tF5": the key does what the item says, in both languages
+TEST_CASE("the keys that the menus show")
+{
+    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
+        Calculator c(layout, {}, russian);
+        std::vector<Menu> all;
+        collect(menuBar(layout, decimal, russian), all);
+        int keys = 0;
+        for (int round = 0; round < 2; round++) for (const Menu &m : all) {         // twice: then another item of its group was chosen before
+            const size_t tab = m.text.find('\t');
+            if (tab == std::string::npos || m.id == IDM_EDIT_COPY || m.id == IDM_EDIT_PASTE) continue;       // these two belong to the window
+            INFO("mode " << layout << ": " << m.text);
+            const std::string name = m.text.substr(tab + 1);
+            KeyPress press;
+            press.ctrl = name.size() == 6 && name.compare(0, 5, "Ctrl+") == 0;
+            if (press.ctrl) press.ch = name[5];
+            else            press.key = CORE_KEY_F2 + std::stoi(name.substr(1)) - 2;
+            if (layout == LAYOUT_SCIENTIFIC) c.window.events->command(decimal ? IDM_VIEW_DEC : IDM_VIEW_HEX);
+            const bool panel = m.id == IDM_HISTORY || m.id == IDM_EXPRESSION || m.id == IDM_BITS;
+            const bool before = c.chosen().count(m.id);
+            CHECK(c.window.events->key(press));
+            CHECK(bool(c.chosen().count(m.id)) == (panel ? !before : true));
+            keys++;
+        }
+        CHECK(keys == 2 * (layout != LAYOUT_SCIENTIFIC ? 3 : decimal ? 10 : 11));
     }
 }
 
@@ -301,30 +629,55 @@ TEST_CASE("constants")
     CHECK(value("Гравитационная постоянная (G)") == 6.6743e-11);
     CHECK(value("Ускорение свободного падения (g)") == 9.80665);
 
-    // every item gives a number, the expression has its symbol
-    int items = 0;
-    for (const char *language : { "English", "Русский" }) {
-        c.choose(language);
+    // every item in both languages: the display has the value, the expression the symbol. CODATA 2022, https://physics.nist.gov/constants
+    static const struct { const char *english, *russian, *symbol, *shown; } table[] = {
+        { "Mathematics", "Математика", "", "" },
+        { "Pi", "Число пи", "π", "3,1415926535897932384626433832795" },
+        { "Euler's number", "Число Эйлера", "e", "2,7182818284590452353602874713527" },
+        { "Golden ratio", "Золотое сечение", "φ", "1,6180339887498948482045868343656" },
+        { "Electromagnetism", "Электромагнетизм", "", "" },
+        { "Speed of light", "Скорость света", "c", "299792458," },
+        { "Elementary charge", "Элементарный заряд", "qₑ", "0,0000000000000000001602176634" },
+        { "Impedance of vacuum", "Волновое сопротивление вакуума", "Z₀", "376,730313412" },
+        { "Permeability of vacuum", "Магнитная постоянная", "μ₀", "0,00000125663706127" },
+        { "Permittivity of vacuum", "Электрическая постоянная", "ε₀", "0,0000000000088541878188" },
+        { "Elementary particles", "Элементарные частицы", "", "" },
+        { "Planck constant", "Постоянная Планка", "h", "6,62607015e-34" },
+        { "Elementary charge", "Элементарный заряд", "qₑ", "0,0000000000000000001602176634" },
+        { "Fine-structure constant", "Постоянная тонкой структуры", "α", "0,0072973525643" },
+        { "Thermodynamics", "Термодинамика", "", "" },
+        { "Boltzmann constant", "Постоянная Больцмана", "k", "0,00000000000000000000001380649" },
+        { "Atomic mass unit", "Атомная единица массы", "u", "1,66053906892e-27" },
+        { "Molar gas constant", "Универсальная газовая постоянная", "R", "8,31446261815324" },
+        { "Stefan-Boltzmann constant", "Постоянная Стефана - Больцмана", "σ", "5,6703744191844294539709967318892e-8" },
+        { "Avogadro constant", "Число Авогадро", "Nₐ", "602214076000000000000000," },
+        { "Gravitation", "Гравитация", "", "" },
+        { "Gravitational constant", "Гравитационная постоянная", "G", "0,000000000066743" },
+        { "Gravity of Earth", "Ускорение свободного падения", "g", "9,80665" } };
+    for (bool russian : { false, true }) {
+        c.choose(russian ? "Русский" : "English");
         const std::vector<Menu> groups = c.window.menu.at(2).items;
-        CHECK(groups.size() == 5);
-        for (const Menu &group : groups) {
-            CHECK((group.id == 0 && !group.text.empty()));
-            for (const Menu &m : group.items) {
-                INFO(m.text);
-                c.key(CORE_KEY_ESCAPE);
-                c.type("2*");
-                c.window.events->command(m.id);
-                CHECK(c.lcd() != "0,");
-                const std::string symbol = line().substr(4);
-                CHECK(line().substr(0, 4) == "2 * ");
-                CHECK(m.text.size() > symbol.size() + 3);
-                CHECK(m.text.substr(m.text.size() - symbol.size() - 3) == " (" + symbol + ")");
-                CHECK(m.checkable == false);
-                items++;
+        size_t group = 0, item = 0;
+        for (const auto &row : table) {
+            const std::string name = russian ? row.russian : row.english, symbol = row.symbol;
+            INFO(name);
+            if (symbol.empty()) {                               // the next group
+                CHECK((!group || item == groups[group - 1].items.size()));
+                item = 0;
+                CHECK((groups.at(group).id == 0 && groups[group].text == name));
+                group++;
+                continue;
             }
+            const Menu m = groups.at(group - 1).items.at(item++);
+            CHECK((m.text == name + " (" + symbol + ")" && !m.checkable));
+            c.key(CORE_KEY_ESCAPE);
+            c.type("2*");
+            c.window.events->command(m.id);
+            CHECK(c.lcd() == row.shown);
+            CHECK(line() == "2 * " + symbol);
         }
+        CHECK((group == groups.size() && item == groups.back().items.size()));
     }
-    CHECK(items == 2 * 18);
 
     // a constant is an operand like any other
     c.key(CORE_KEY_ESCAPE);
@@ -434,21 +787,82 @@ TEST_CASE("clipboard")
         }
 }
 
+// Only what has a button in this mode; "%" and "@" are different buttons in the standard and in the scientific mode
+TEST_CASE("pasting in different modes")
+{
+    static const struct { int layout; const char *text, *display; } table[] = {
+        { LAYOUT_STANDARD, "200*10%", "20," },       { LAYOUT_STANDARD, "50%", "0," },              { LAYOUT_STANDARD, "9@", "3," },
+        { LAYOUT_STANDARD, "200+10%-5=", "215," },
+        { LAYOUT_STANDARD, "4r", "0,25" },           { LAYOUT_STANDARD, "30s", "30," },             { LAYOUT_STANDARD, "(2+3)*4=", "14," },
+        { LAYOUT_STANDARD, "5!", "5," },             { LAYOUT_STANDARD, "1,5e3", "1,5e+3" },        { LAYOUT_STANDARD, "-7", "-7," },
+        { LAYOUT_SCIENTIFIC, "(2+3)*4=", "20," },    { LAYOUT_SCIENTIFIC, "7%4=", "3," },           { LAYOUT_SCIENTIFIC, "9@", "81," },
+        { LAYOUT_SCIENTIFIC, "30s", "0,5" },         { LAYOUT_CONVERSION, "12,5", "12,5" },         { LAYOUT_CONVERSION, "2+3=", "5," },
+        { LAYOUT_CONVERSION, "30s", "30," },
+    };
+    for (const auto &t : table) {
+        CAPTURE(t.layout, t.text);
+        Calculator c(t.layout);
+        c.clipboard.contents = t.text;
+        c.choose("Вставить");
+        CHECK(c.lcd() == t.display);
+        CHECK(c.window.flashed.empty());                    // nobody has pressed them
+    }
+}
+
 TEST_CASE("unit conversion")
 {
     Calculator c(LAYOUT_CONVERSION);
-    int focused = c.window.focused;
     c.pick(IDC_COMBO_CATEGORY, "Длина");
-    CHECK(c.window.focused == focused + 1);                 // the next digit goes to the calculator, not to the list
     CHECK(c.picked(IDC_COMBO_FROM) == c.window.state.at(IDC_COMBO_FROM).list.front());
     c.pick(IDC_COMBO_FROM, "миля");
     c.pick(IDC_COMBO_TO, "километр");
     c.type("2");
     SECTION("convert") {
-        focused = c.window.focused;
+        const int focused = c.window.focused;
         c.press(IDC_BUTTON_CONVERT);
         CHECK(c.window.focused == focused + 1);
         CHECK(c.lcd() == "3,218688");
+        CHECK_FALSE(c.window.statisticsOpen);
+        c.choose("О программе");                            // only shows a window
+        CHECK(c.lcd() == "3,218688");
+    }
+    SECTION("with all the digits, not only those shown") {
+        c.key(CORE_KEY_ESCAPE);
+        c.pick(IDC_COMBO_FROM, "ярд");
+        c.pick(IDC_COMBO_TO, "фут");
+        c.type("3r");                                       // a third of a yard
+        c.press(IDC_BUTTON_CONVERT);
+        CHECK(c.lcd() == "1,");
+        c.type("5");                                        // a new number, not 15
+        CHECK(c.lcd() == "5,");
+    }
+    SECTION("the same unit changes nothing") {
+        c.pick(IDC_COMBO_TO, "миля");
+        c.type("+");
+        c.press(IDC_BUTTON_CONVERT);
+        c.type("*3=");
+        CHECK(c.lcd() == "6,");                             // 2 * 3
+    }
+    SECTION("an error") {
+        c.type("/0=");
+        c.press(IDC_BUTTON_CONVERT);
+        CHECK(c.lcd() == "Ошибка");
+        c.choose("English");
+        CHECK(c.lcd() == "Error");
+        c.choose("Русский");
+        c.pick(IDC_COMBO_CATEGORY, "Расход топлива (двигатели)");
+        c.pick(IDC_COMBO_FROM, "литров/100 километров");
+        c.pick(IDC_COMBO_TO, "километр/литр");
+        c.key(CORE_KEY_ESCAPE);
+        c.press(IDC_BUTTON_CONVERT);                        // 100 / 0
+        CHECK(c.lcd() == "Ошибка");
+        c.choose("English");
+        CHECK(c.lcd() == "Error");
+        c.key(CORE_KEY_ESCAPE);
+        c.type("5");
+        c.press(IDC_BUTTON_CONVERT);
+        CHECK(c.lcd() == "20,");
+        c.choose("Русский");
     }
     SECTION("another language keeps the units") {
         c.choose("English");
@@ -466,8 +880,9 @@ TEST_CASE("unit conversion")
     CHECK(std::is_sorted(list.begin(), list.end()));
     CHECK(list.size() == 12);
     for (const char *currency : { "Валюта", "Currencies" }) CHECK(std::find(list.begin(), list.end(), currency) == list.end());
-    for (size_t i = 0; i < list.size(); i++) {              // every unit of every category has a name
+    for (size_t i = list.size(); i-- > 0; ) {               // every unit of every category has a name
         c.window.events->choose(IDC_COMBO_CATEGORY, int(i));
+        CHECK(c.window.state.at(IDC_COMBO_CATEGORY).current == int(i));
         const std::vector<std::string> units = c.window.state.at(IDC_COMBO_FROM).list;
         CHECK(units.size() >= 4);
         CHECK(std::find(units.begin(), units.end(), "") == units.end());
@@ -493,9 +908,15 @@ TEST_CASE("statistics")
         w.events->command(IDC_BUTTON_CD);    CHECK(w.state.at(IDC_LIST_STAT).list == std::vector<std::string>{ "1", "6" });
         w.row = -1;
         w.events->command(IDC_BUTTON_CD);    CHECK(w.state.at(IDC_LIST_STAT).list.size() == 2);     // no line is selected
+        const std::string number = c.lcd();
+        w.events->command(IDC_BUTTON_LOAD);  CHECK(c.lcd() == number);
+        w.row = 0;
+        w.events->command(IDC_BUTTON_LOAD);  CHECK(c.lcd() == "1,");
+        w.events->command(IDC_BUTTON_CD);    CHECK(w.state.at(IDC_LIST_STAT).list == std::vector<std::string>{ "6" });
         w.events->command(IDC_BUTTON_CAD);   CHECK(w.state.at(IDC_LIST_STAT).list.empty());
         w.active = Form::Statistics;
-        w.events->command(IDC_BUTTON_RET);   CHECK(w.active == Form::Main);
+        const int focused = w.focused;
+        w.events->command(IDC_BUTTON_RET);   CHECK((w.active == Form::Main && w.focused == focused + 1));
         c.press(IDC_BUTTON_STA);             CHECK(w.active == Form::Statistics);
         CHECK(w.statisticsBuilds == 1);                     // it was already open
     }
@@ -508,14 +929,31 @@ TEST_CASE("statistics")
         CHECK(c.lcd() == "3,");
     }
     SECTION("the user closes the window") {
+        w.statisticsOpen = false;
         w.events->closed(Form::Statistics);
         CHECK_FALSE(c.enabled(IDC_BUTTON_AVE));
         CHECK(calc_stat_count() == 0);
+        c.press(IDC_BUTTON_STA);                            // and opens it again
+        CHECK((w.statisticsOpen && w.state.at(IDC_LIST_STAT).list.empty()));
     }
     SECTION("another mode closes it") {
         c.choose("Обычный");
         CHECK_FALSE(w.statisticsOpen);
         CHECK(calc_stat_count() == 0);
+        c.choose("Инженерный");
+        CHECK_FALSE(w.statisticsOpen);
+        CHECK_FALSE(c.enabled(IDC_BUTTON_AVE));
+        c.press(IDC_BUTTON_STA);
+        CHECK((w.statisticsOpen && c.enabled(IDC_BUTTON_AVE)));
+    }
+    SECTION("in the middle of a calculation") {
+        for (int i = 0; i < 2; i++) {                       // open it, then only bring it to the front
+            c.key(CORE_KEY_ESCAPE);
+            c.type("5+");
+            c.press(IDC_BUTTON_STA);
+            c.type("-3=");
+            CHECK(c.lcd() == "2,");                         // the operator is replaced, as without it
+        }
     }
 }
 
@@ -541,6 +979,7 @@ TEST_CASE("scale")
 
     c.choose("150%");                                       // the user answers "later"
     CHECK(w.question.find("после перезапуска") != std::string::npos);
+    CHECK(w.question.find("память, журнал и статистика не сохранятся") != std::string::npos);
     CHECK(w.question.find("|Перезапустить сейчас|Позже") != std::string::npos);
     CHECK(w.restarts == 0);
     CHECK(c.settings.saved["scale"] == "150");
@@ -556,7 +995,7 @@ TEST_CASE("scale")
     c.choose("English");
     w.answer = true;
     c.choose("200%");                                       // "now"
-    CHECK(w.question.find("|Restart now|Later") != std::string::npos);
+    CHECK(w.question.find("the memory, the history and the statistics will not be kept.|Restart now|Later") != std::string::npos);
     CHECK(w.restarts == 1);
     CHECK(c.settings.saved["scale"] == "200");
     CHECK(c.settings.saved["layout"] == std::to_string(LAYOUT_SCIENTIFIC));   // saved as when the window is closed
@@ -613,11 +1052,21 @@ TEST_CASE("history panel")
     c.choose("Hex");
     c.type("ff+1=");
     CHECK(lines().front() == "Hex: FF + 1 =\n100");
+    c.choose("Octal");
+    c.type("7+1=");
+    CHECK(lines().front() == "Oct: 7 + 1 =\n10");
+    c.choose("Binary");
+    c.type("1+1=");
+    CHECK(lines().front() == "Bin: 1 + 1 =\n10");
+    c.choose("Hex");
+    CHECK(lines().at(2) == "Hex: FF + 1 =\n100");
 
     c.press(IDC_BUTTON_CLEAR_HISTORY);
     CHECK(lines().empty());
     CHECK(!c.enabled(IDC_BUTTON_CLEAR_HISTORY));            // nothing to clear
-    CHECK(c.lcd() == "100");
+    CHECK(c.lcd() == "2");
+    c.type("+1=");
+    CHECK((lines().size() == 1 && c.enabled(IDC_BUTTON_CLEAR_HISTORY)));
 
     Calculator again(LAYOUT_STANDARD, { { "history", "true" } });
     CHECK(again.window.state.count(IDC_LIST_HISTORY) == 1); // open as it was left, but empty
@@ -889,7 +1338,9 @@ TEST_CASE("languages")
     CHECK(c.lcd() == "42,");                                // the pending operation is not lost
     c.type("0r");
     CHECK(c.lcd() == "Error");
+    const int focused = c.window.focused;
     c.choose("Русский");
+    CHECK(c.window.focused > focused);
     CHECK(c.window.menu.at(1).text == "В&ид");
     CHECK(c.settings.saved["language"] == "ru");
     CHECK(c.lcd() == "Ошибка");
@@ -913,6 +1364,28 @@ TEST_CASE("settings are saved when the window is closed")
     Calculator again(LAYOUT_STANDARD, saved);
     CHECK(core_layout() == LAYOUT_SCIENTIFIC);
     CHECK(again.checked(IDM_VIEW_GROUP));
+}
+
+TEST_CASE("everything that was chosen is chosen again at the next start")
+{
+    std::vector<int> items = { IDM_VIEW_STANDARD, IDM_VIEW_SCIENTIFIC, IDM_VIEW_CONVERSION, IDM_VIEW_GROUP, IDM_HISTORY, IDM_EXPRESSION, IDM_BITS };
+    for (int i = 0; i < themeCount; i++) items.push_back(IDM_THEME_FIRST + i);
+    for (int i = 0; i < 3; i++)          items.push_back(IDM_LANGUAGE_FIRST + i);
+    for (int i = 0; i < scaleCount; i++) items.push_back(IDM_SCALE_FIRST + i);
+    std::map<std::string, std::string> saved;
+    for (int round = 0; round < 2; round++) for (int id : items) {      // the second round switches the groups and the panels off
+        std::set<int> chosen;
+        {
+            Calculator c(LAYOUT_STANDARD, saved);
+            c.window.events->command(id);
+            chosen = c.chosen();
+            CHECK(bool(chosen.count(id)) == (round == 0 || (id != IDM_VIEW_GROUP && id != IDM_HISTORY && id != IDM_EXPRESSION && id != IDM_BITS)));
+            c.window.events->closed(Form::Main);
+            saved = c.settings.saved;
+        }
+        INFO("menu item " << id);
+        CHECK(Calculator(LAYOUT_STANDARD, saved).chosen() == chosen);
+    }
 }
 
 // nothing overlaps and nothing sticks out of the window
@@ -1032,4 +1505,300 @@ TEST_CASE("layout")
             }
         }
     }
+}
+
+// As in Windows XP: 1/x is blue in the standard mode and purple in the scientific one
+// The dialogs of the original, 10% larger: nothing may move by accident
+TEST_CASE("places of the controls")
+{
+    using Place = std::vector<int>;                         // left, top, width, height
+    auto place = [](const Page &page, int id) {
+        for (const Control &c : page.controls) if (c.id == id) return Place { c.rect.x, c.rect.y, c.rect.w, c.rect.h };
+        return Place {};
+    };
+    auto frames = [](const Page &page) {
+        std::vector<Place> all;
+        for (const Control &c : page.controls) if (c.kind == Kind::Frame) all.push_back({ c.rect.x, c.rect.y, c.rect.w, c.rect.h });
+        return all;
+    };
+    core_reset();
+    for (bool russian : { false, true }) {
+        const Page scientific = mainPage(LAYOUT_SCIENTIFIC, russian, false, false, false);
+        CHECK((scientific.width == 521 && scientific.height == 306));
+        const int columns[] = { 8, 63, 106, 149, 203, 257, 300, 343, 386, 429, 472 }, rows[] = { 122, 158, 194, 230, 265 };
+        for (int n = 0; n < 55; n++) {
+            INFO("button " << n);
+            CHECK(place(scientific, IDC_BUTTON_STA + n) == Place { columns[n / 5], rows[n % 5], 40, 32 });
+        }
+        const std::map<int, Place> others = {
+            { IDC_TEXT_OUTPUT, { 8, 2, 503, 40 } }, { IDC_TEXT_PARENT, { 153, 83, 30, 29 } }, { IDC_TEXT_MEMORY, { 208, 83, 30, 29 } },
+            { IDC_BUTTON_BACK, { 292, 83, 71, 32 } }, { IDC_BUTTON_CE, { 366, 83, 71, 32 } }, { IDC_BUTTON_CANC, { 441, 83, 71, 32 } },
+            { IDC_RADIO_HEX, { 13, 53, 55, 18 } }, { IDC_RADIO_DEC, { 68, 53, 54, 18 } }, { IDC_RADIO_OCT, { 122, 53, 55, 18 } }, { IDC_RADIO_BIN, { 177, 53, 62, 18 } },
+            { IDC_CHECK_INV, { 13, 88, 68, 18 } }, { IDC_CHECK_HYP, { 81, 88, 64, 18 } },
+            { IDC_RADIO_DEG, { 248, 53, 89, 18 } }, { IDC_RADIO_RAD, { 337, 53, 89, 18 } }, { IDC_RADIO_GRAD, { 426, 53, 84, 18 } },
+            { IDC_RADIO_QWORD, { 248, 53, 66, 18 } }, { IDC_RADIO_DWORD, { 314, 53, 66, 18 } }, { IDC_RADIO_WORD, { 380, 53, 66, 18 } }, { IDC_RADIO_BYTE, { 446, 53, 64, 18 } } };
+        for (const auto &o : others) { INFO("control " << o.first); CHECK(place(scientific, o.first) == o.second); }
+        CHECK(frames(scientific) == std::vector<Place> { { 8, 47, 233, 29 }, { 8, 83, 139, 29 }, { 243, 47, 269, 29 } });
+
+        const struct { int layout, width, height; int x[6], y[4]; std::map<int, Place> others; } small[] = {
+            { LAYOUT_STANDARD, 279, 244, { 8, 59, 102, 145, 188, 231 }, { 95, 131, 167, 203 }, {
+                { IDC_TEXT_OUTPUT, { 8, 2, 262, 40 } }, { IDC_TEXT_MEMORY, { 13, 58, 30, 29 } }, { IDC_BUTTON_BACK, { 59, 56, 69, 32 } },
+                { IDC_BUTTON_CE, { 132, 56, 68, 32 } }, { IDC_BUTTON_CANC, { 203, 56, 68, 32 } } } },
+            { LAYOUT_CONVERSION, 528, 247, { 251, 310, 353, 396, 439, 482 }, { 101, 135, 169, 203 }, {
+                { IDC_TEXT_OUTPUT, { 8, 2, 515, 40 } }, { IDC_TEXT_MEMORY, { 251, 58, 40, 32 } }, { IDC_BUTTON_BACK, { 310, 58, 66, 30 } },
+                { IDC_BUTTON_CE, { 383, 58, 66, 30 } }, { IDC_BUTTON_CANC, { 455, 58, 66, 30 } }, { IDC_BUTTON_CONVERT, { 58, 203, 125, 30 } },
+                { IDC_COMBO_CATEGORY, { 8, 70, 231, 23 } }, { IDC_COMBO_FROM, { 8, 122, 231, 23 } }, { IDC_COMBO_TO, { 8, 171, 231, 23 } } } } };
+        const int buttons[4][6] = { { IDC_BUTTON_MC, IDC_BUTTON_7, IDC_BUTTON_8, IDC_BUTTON_9, IDC_BUTTON_DIV, IDC_BUTTON_SQRT },
+                                    { IDC_BUTTON_MR, IDC_BUTTON_4, IDC_BUTTON_5, IDC_BUTTON_6, IDC_BUTTON_MULT, IDC_BUTTON_PERCENT },
+                                    { IDC_BUTTON_MS, IDC_BUTTON_1, IDC_BUTTON_2, IDC_BUTTON_3, IDC_BUTTON_SUB, IDC_BUTTON_RX },
+                                    { IDC_BUTTON_MP, IDC_BUTTON_0, IDC_BUTTON_SIGN, IDC_BUTTON_DOT, IDC_BUTTON_ADD, IDC_BUTTON_EQU } };
+        for (const auto &m : small) {
+            const Page page = mainPage(m.layout, russian, false, false, false);
+            CHECK((page.width == m.width && page.height == m.height));
+            for (int y = 0; y < 4; y++) for (int x = 0; x < 6; x++) { INFO("button " << buttons[y][x]); CHECK(place(page, buttons[y][x]) == Place { m.x[x], m.y[y], 40, 32 }); }
+            for (const auto &o : m.others) { INFO("control " << o.first); CHECK(place(page, o.first) == o.second); }
+            CHECK(frames(page).empty());
+            std::map<std::string, Place> labels, expected;  // each above its list, with room for a larger font
+            for (const Control &c : page.controls) if (c.kind == Kind::Label) labels[c.text] = { c.rect.x, c.rect.y, c.rect.w, c.rect.h };
+            if (m.layout == LAYOUT_CONVERSION)
+                expected = { { russian ? "Категория:" : "Category:", { 8, 49, 231, 18 } }, { russian ? "Конвертировать из:" : "Convert from:", { 8, 101, 231, 18 } },
+                             { russian ? "Конвертировать в:" : "Convert to:", { 8, 149, 231, 18 } } };
+            CHECK(labels == expected);
+        }
+
+        // with the bits, the expression line and the history
+        const struct { int layout, height; std::map<int, Place> places; } full[] = {
+            { LAYOUT_SCIENTIFIC, 362, { { 63, { 8, 64, 13, 16 } }, { 60, { 47, 64, 13, 16 } }, { 59, { 63, 64, 13, 16 } }, { 32, { 483, 64, 13, 16 } }, { 0, { 483, 82, 13, 16 } },
+                { IDC_LIST_HISTORY, { 521, 2, 288, 351 } }, { IDC_BUTTON_CLEAR_HISTORY, { 769, 329, 22, 22 } } } },
+            { LAYOUT_STANDARD, 336, { { 63, { 8, 64, 13, 16 } }, { 48, { 241, 64, 13, 16 } }, { 15, { 8, 118, 13, 16 } }, { 0, { 241, 118, 13, 16 } },
+                { IDC_LIST_HISTORY, { 279, 2, 288, 325 } }, { IDC_BUTTON_CLEAR_HISTORY, { 527, 303, 22, 22 } } } },
+            { LAYOUT_CONVERSION, 303, { { 63, { 8, 64, 13, 16 } }, { 32, { 489, 64, 13, 16 } }, { 7, { 395, 82, 13, 16 } }, { 0, { 489, 82, 13, 16 } },
+                { IDC_LIST_HISTORY, { 528, 2, 288, 289 } }, { IDC_BUTTON_CLEAR_HISTORY, { 776, 267, 22, 22 } } } } };
+        for (const auto &m : full) {
+            const Page page = mainPage(m.layout, russian, true, true, true);
+            CHECK(page.height == m.height);
+            for (const auto &o : m.places) { INFO("mode " << m.layout << ", control " << o.first); CHECK(place(page, o.first < 64 ? IDC_BIT_FIRST + o.first : o.first) == o.second); }
+            int numbers = 0;                                // 56, 48, ... 0: to the right of these bits
+            for (const Control &c : page.controls) {
+                if (c.role != Role::Faint) continue;
+                const Place bit = place(page, IDC_BIT_FIRST + std::atoi(c.text.c_str()));
+                CHECK(Place { c.rect.x, c.rect.y, c.rect.w, c.rect.h } == Place { bit[0] + 16, bit[1], 14, 16 });
+                numbers++;
+            }
+            CHECK(numbers == 8);
+        }
+
+        const Page statistics = statisticsPage(russian);
+        for (const Page *page : { &scientific, &statistics }) for (const Control &c : page->controls) {
+            const int id = c.id;
+            const bool radio = (id >= IDC_RADIO_HEX && id <= IDC_RADIO_BIN) || (id >= IDC_RADIO_QWORD && id <= IDC_RADIO_GRAD);
+            CHECK(c.kind == (id == IDC_STATIC ? Kind::Frame : radio ? Kind::Radio : id == IDC_CHECK_INV || id == IDC_CHECK_HYP ? Kind::Check
+                           : id == IDC_TEXT_OUTPUT ? Kind::Display : id == IDC_TEXT_PARENT || id == IDC_TEXT_MEMORY || id == IDC_TEXT_NITEMS ? Kind::Indicator
+                           : id == IDC_LIST_STAT ? Kind::List : Kind::Button));
+        }
+        for (const Control &c : mainPage(LAYOUT_CONVERSION, russian, false, false, false).controls)
+            CHECK((c.kind == Kind::Combo) == (c.id == IDC_COMBO_CATEGORY || c.id == IDC_COMBO_FROM || c.id == IDC_COMBO_TO));
+        CHECK((statistics.width == 269 && statistics.height == 152));
+        CHECK((scientific.title == "Calc32" && statistics.title == (russian ? "Статистика" : "Statistics box")));
+        CHECK(place(statistics, IDC_LIST_STAT) == Place { 7, 7, 257, 72 });
+        CHECK(place(statistics, IDC_TEXT_NITEMS) == Place { 7, 122, 257, 21 });
+        const int four[] = { IDC_BUTTON_RET, IDC_BUTTON_LOAD, IDC_BUTTON_CD, IDC_BUTTON_CAD };
+        for (int i = 0; i < 4; i++) CHECK(place(statistics, four[i]) == Place { 7 + 66 * i, 86, 59, 29 });
+    }
+}
+
+static std::multiset<std::string> words(const std::string &text)
+{
+    std::istringstream in(text);
+    return { std::istream_iterator<std::string>(in), {} };
+}
+
+TEST_CASE("colours of the buttons")
+{
+    static const struct { int layout; const char *red, *blue, *purple, *plain; } table[] = {
+        { LAYOUT_STANDARD, "MC MR MS M+ + - * / = CE C Back", "0 1 2 3 4 5 6 7 8 9 , +/- Sqrt % 1/x", "", "" },
+        { LAYOUT_CONVERSION, "MC MR MS M+ + - * / = CE C Back", "0 1 2 3 4 5 6 7 8 9 , +/- Sqrt % 1/x", "", "Convert" },
+        { LAYOUT_SCIENTIFIC, "MC MR MS M+ + - * / Mod Or And Xor Lsh Not Int = CE C Back", "0 1 2 3 4 5 6 7 8 9 A B C D E F , +/- pi Sta Ave Sum s Dat",
+          "sin cos tan ln log 1/x dms Exp F-E x^y x^2 x^3 n! ( )", "Hex Dec Oct Bin Qword Dword Word Byte Degrees Radians Gradians Inv Hyp" } };
+    for (const auto &t : table) {
+        Calculator c(t.layout, {}, false);
+        const std::map<Role, std::multiset<std::string>> expected = { { Role::Red, words(t.red) }, { Role::Blue, words(t.blue) },
+                                                                      { Role::Purple, words(t.purple) }, { Role::Plain, words(t.plain) } };
+        std::map<Role, std::multiset<std::string>> found;
+        for (const auto &e : expected) found[e.first];          // also those without a button
+        for (const Control &control : c.window.main.controls)
+            if (control.kind == Kind::Button || control.kind == Kind::Radio || control.kind == Kind::Check) found[control.role].insert(c.window.state.at(control.id).text);
+        CHECK(found == expected);
+    }
+}
+
+TEST_CASE("what can be pressed with which number base")
+{
+    const std::string always = "MC MR MS M+ Sta +/- + - * / Mod Or And Xor Lsh Not = ( ) x^y x^2 x^3 n! 0 1 Inv Hyp Hex Dec Oct Bin CE C Back ",
+        sizes = "Qword Dword Word Byte ", statistics = "Ave Sum s Dat ";
+    const struct { int base; std::string others; } table[] = {
+        { IDC_RADIO_DEC, "2 3 4 5 6 7 8 9 , pi Int sin cos tan ln log 1/x dms Exp F-E Degrees Radians Gradians" },
+        { IDC_RADIO_HEX, "2 3 4 5 6 7 8 9 A B C D E F " + sizes }, { IDC_RADIO_OCT, "2 3 4 5 6 7 " + sizes }, { IDC_RADIO_BIN, sizes } };
+    Calculator c(LAYOUT_SCIENTIFIC, {}, false);
+    for (bool open : { false, true }) {
+        if (open) c.press(IDC_BUTTON_STA);
+        for (const auto &t : table) {
+            c.press(t.base);
+            std::multiset<std::string> enabled, seen;
+            for (const Control &control : c.window.main.controls) {
+                if (control.kind != Kind::Button && control.kind != Kind::Radio && control.kind != Kind::Check) continue;
+                if (c.enabled(control.id) && c.visible(control.id)) enabled.insert(c.window.state.at(control.id).text);
+                if (control.kind == Kind::Radio && c.visible(control.id)) seen.insert(control.text);
+            }
+            CHECK(enabled == words(always + t.others + (open ? " " + statistics : "")));
+            CHECK(seen == words("Hex Dec Oct Bin " + (t.base == IDC_RADIO_DEC ? "Degrees Radians Gradians" : sizes)));
+        }
+    }
+}
+
+// Whatever the user does, the window shows one consistent state, and switching its parts does not touch the calculation
+TEST_CASE("a random user")
+{
+    static const std::vector<std::string> texts = { "", "1,5", "-7", "2+3=", "1e5", "FF", "1 234 567,8", "abc", "1/0=", "(((", "3,3e-20", "\xD0\xBF" };
+    std::uint32_t seed = 7;
+    auto rnd = [&seed](size_t n) { seed = seed * 1664525u + 1013904223u; return size_t((seed >> 8) % std::uint32_t(n)); };
+    auto oneOf = [](const State &s, int first, int count) {
+        int checked = 0;
+        for (int i = 0; i < count; i++) checked += s.at(first + i).checked;
+        return checked == 1;
+    };
+    // what a command may change in the menus; everything else must stay
+    std::map<int, std::set<int>> own;
+    auto may = [&own](const std::vector<int> &commands, const std::vector<int> &items) { for (int id : commands) own[id].insert(items.begin(), items.end()); };
+    auto range = [](int first, int count) { std::vector<int> ids; for (int i = 0; i < count; i++) ids.push_back(first + i); return ids; };
+    const std::vector<int> modes = { IDM_VIEW_STANDARD, IDM_VIEW_SCIENTIFIC, IDM_VIEW_CONVERSION }, bases = { IDM_VIEW_HEX, IDM_VIEW_DEC, IDM_VIEW_OCT, IDM_VIEW_BIN },
+        angles = { IDM_VIEW_DEG, IDM_VIEW_RAD, IDM_VIEW_GRAD }, sizes = { IDM_VIEW_QWORD, IDM_VIEW_DWORD, IDM_VIEW_WORD, IDM_VIEW_BYTE };
+    for (const auto &group : { modes, bases, angles, sizes, range(IDM_THEME_FIRST, themeCount), range(IDM_SCALE_FIRST, scaleCount), range(IDM_LANGUAGE_FIRST, 3) }) {
+        may(group, group);
+        if (group != modes) continue;
+        for (const auto &reset : { bases, angles, sizes }) may(modes, reset);
+    }
+    may({ IDC_RADIO_HEX, IDC_RADIO_DEC, IDC_RADIO_OCT, IDC_RADIO_BIN }, bases);
+    may({ IDC_RADIO_DEG, IDC_RADIO_RAD, IDC_RADIO_GRAD }, angles);
+    may({ IDC_RADIO_QWORD, IDC_RADIO_DWORD, IDC_RADIO_WORD, IDC_RADIO_BYTE }, sizes);
+    for (int id : { int(IDM_VIEW_GROUP), int(IDM_HISTORY), int(IDM_EXPRESSION), int(IDM_BITS) }) may({ id }, { id });
+
+    std::function<std::vector<int>(const std::vector<Menu> &)> items = [&items](const std::vector<Menu> &menu) {
+        std::vector<int> ids;
+        for (const Menu &m : menu) {
+            if (m.id) ids.push_back(m.id);
+            const std::vector<int> sub = items(m.items);
+            ids.insert(ids.end(), sub.begin(), sub.end());
+        }
+        return ids;
+    };
+
+    int wrong = 0;
+    for (int session = 0; session < 150; session++) {
+        Calculator c(int(rnd(3)), {}, rnd(2));
+        std::string log;
+        auto fail = [&](const std::string &what) { if (wrong++ < 10) FAIL_CHECK(what << " after" << log); };
+        for (int step = 0; step < 120; step++) {
+            const std::string lcd = c.lcd(), line = core_expression(), paren = core_paren(), memory = core_memory();
+            const int history = core_history_count(), layout = core_layout(), menus = c.window.menuBuilds;
+            const std::set<int> chosen = c.chosen();
+            const bool statistics = c.window.statisticsOpen;
+            std::vector<int> commands = items(c.window.menu);
+            for (const Page *page : { &c.window.main, &c.window.statistics })
+                if (page == &c.window.main || c.window.statisticsOpen)
+                    for (const Control &control : page->controls)
+                        for (Kind kind : { Kind::Button, Kind::Radio, Kind::Check, Kind::Bit, Kind::Broom }) if (control.kind == kind) commands.push_back(control.id);
+            auto cannot = [&c](int id) { const auto i = c.window.state.find(id); return i != c.window.state.end() && !(i->second.enabled && i->second.visible); };
+            commands.erase(std::remove_if(commands.begin(), commands.end(), cannot), commands.end());
+            bool look = false;                              // the command changes only what the window looks like
+            int id = 0;
+            const size_t action = rnd(12);                  // 0..2: a key
+            switch (action) {
+            case 0: { KeyPress k; k.ch = char(33 + rnd(94)); log += std::string(" ") + k.ch; c.window.events->key(k); break; }
+            case 1: { KeyPress k; k.key = int(rnd(130)); log += " key" + std::to_string(k.key); c.window.events->key(k); break; }
+            case 2: { KeyPress k; k.ctrl = true; k.ch = char('A' + rnd(26)); log += std::string(" ^") + k.ch; c.window.events->key(k); break; }
+            case 3: c.clipboard.contents = texts[rnd(texts.size())]; log += " paste:" + c.clipboard.contents; c.window.events->command(IDM_EDIT_PASTE); break;
+            case 4: { const int n = int(rnd(6)) - 1; log += " history" + std::to_string(n); if (n < core_history_count()) c.window.events->choose(IDC_LIST_HISTORY, n); break; }
+            case 5: { const int combo = IDC_COMBO_CATEGORY + int(rnd(3)); log += " combo"; c.window.events->choose(combo, int(rnd(20)) - 1); break; }
+            case 6:
+                log += " copy";
+                c.window.events->command(IDM_EDIT_COPY);
+                if (lcd != c.clipboard.contents && lcd != c.clipboard.contents + ",") fail("copied " + c.clipboard.contents);
+                break;
+            case 7: c.window.row = int(rnd(4)) - 1; if (c.window.statisticsOpen && c.window.row < calc_stat_count()) { log += " load"; c.window.events->command(IDC_BUTTON_LOAD); } c.window.row = -1; break;
+            default:
+                id = commands[rnd(commands.size())];
+                log += " " + std::to_string(id);
+                look = id == IDM_HISTORY || id == IDM_EXPRESSION || id == IDM_BITS || (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + themeCount)
+                    || (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) || (id >= IDM_LANGUAGE_FIRST && id < IDM_LANGUAGE_FIRST + 3);
+                c.window.events->command(id);
+            }
+            const State &s = c.window.state;
+            const bool error = c.lcd() == "Ошибка" || c.lcd() == "Error";
+            if (look && !(error && (lcd == "Ошибка" || lcd == "Error")) && c.lcd() != lcd) fail("the number was " + lcd + ", is " + c.lcd());
+            if (look && (core_expression() != line || core_paren() != paren || core_memory() != memory || core_history_count() != history || core_layout() != layout))
+                fail("the calculation has changed");
+            if (c.lcd() != core_display()) fail("the window shows " + c.lcd());
+            const std::set<int> after = c.chosen();
+            std::set<int> changed;
+            std::set_symmetric_difference(chosen.begin(), chosen.end(), after.begin(), after.end(), std::inserter(changed, changed.begin()));
+            if (action > 2) {
+                const std::set<int> &allowed = own[id];
+                if (!std::includes(allowed.begin(), allowed.end(), changed.begin(), changed.end())) fail("another setting");
+                if (allowed.size() == 1 && changed != allowed) fail("not switched");
+                if (allowed.size() > 1 && allowed.count(id) && !after.count(id)) fail("not chosen");
+                if (c.window.statisticsOpen != statistics && id != IDC_BUTTON_STA && !own[id].count(IDM_VIEW_STANDARD)) fail("the statistics window");
+            }
+            if (changed.empty() && c.window.menuBuilds != menus && (action < 3 || !own.count(id))) fail("the menu was built again");      // it may be open
+            for (const Control &control : c.window.main.controls) {
+                if (control.id == IDC_STATIC || control.kind == Kind::Bit) continue;
+                const ItemState &i = s.at(control.id);
+                if (i.checked != ((control.kind == Kind::Radio || control.kind == Kind::Check) && core_checked(control.id))) fail("a wrong button is chosen");
+                if (control.kind == Kind::Button && control.id != IDC_BUTTON_DOT && (control.text.empty() || i.text != control.text)) fail("the text of a button");
+            }
+            const std::string now = c.lcd();
+            for (int i = 0; i < 2; i++) c.window.events->command(IDM_VIEW_GROUP);
+            if (c.lcd() != now) fail("with other groups there and back " + now + " is " + c.lcd());
+            if (error && c.lcd() != (c.window.menu.at(1).text == "&View" ? "Error" : "Ошибка")) fail("the error in another language");
+            // the number is a number
+            std::string number = c.lcd();
+            for (size_t i; (i = number.find("\xC2\xA0")) != std::string::npos; ) number.erase(i, 2);
+            number.erase(std::remove(number.begin(), number.end(), ' '), number.end());
+            std::replace(number.begin(), number.end(), ',', '.');
+            double v;
+            const char *digits = core_checked(IDC_RADIO_HEX) ? "0123456789ABCDEF" : core_checked(IDC_RADIO_OCT) ? "01234567" : "01";
+            if (!error && (core_checked(IDC_RADIO_DEC) ? !toDouble(number, &v) || number.find('.') == std::string::npos
+                                                       : number.empty() || number.find_first_not_of(digits) != std::string::npos)) fail("not a number: " + c.lcd());
+            // one of every group is chosen
+            if (!oneOf(s, IDM_THEME_FIRST, themeCount) || !oneOf(s, IDM_SCALE_FIRST, scaleCount) || !oneOf(s, IDM_LANGUAGE_FIRST, 3)
+                || s.at(IDM_VIEW_HEX).checked + s.at(IDM_VIEW_DEC).checked + s.at(IDM_VIEW_OCT).checked + s.at(IDM_VIEW_BIN).checked != 1
+                || s.at(IDM_VIEW_STANDARD).checked + s.at(IDM_VIEW_SCIENTIFIC).checked + s.at(IDM_VIEW_CONVERSION).checked != 1) fail("not one choice");
+            // the parts of the window are there exactly when they are switched on
+            if ((s.count(IDC_LIST_HISTORY) == 1) != s.at(IDM_HISTORY).checked || (s.count(IDC_BIT_FIRST) == 1) != s.at(IDM_BITS).checked) fail("a panel");
+            if (s.at(IDM_HISTORY).checked && int(s.at(IDC_LIST_HISTORY).list.size()) != core_history_count()) fail("the history");
+            if (s.at(IDM_BITS).checked) {
+                unsigned long long bits, shown = 0;
+                const int n = core_bits(&bits);
+                for (int i = 0; i < 64; i++) {
+                    shown |= (unsigned long long)(s.at(IDC_BIT_FIRST + i).checked) << i;
+                    if (s.at(IDC_BIT_FIRST + i).enabled != (i < n)) fail("the bits");
+                }
+                if (shown != bits) fail("the bits");
+            }
+            if (c.window.statisticsOpen != bool(core_enabled(IDC_BUTTON_DAT))) fail("the statistics");
+            if (c.window.statisticsOpen && int(s.at(IDC_LIST_STAT).list.size()) != calc_stat_count()) fail("the statistics");
+        }
+        // the next start is as the last one was left
+        c.window.events->closed(Form::Main);
+        const State s = c.window.state;
+        const int layout = core_layout();
+        Calculator next(LAYOUT_STANDARD, c.settings.saved);
+        if (core_layout() != layout) fail("another mode");
+        for (int id : { int(IDM_HISTORY), int(IDM_EXPRESSION), int(IDM_BITS), int(IDM_VIEW_GROUP) }) if (next.checked(id) != s.at(id).checked) fail("another setting");
+        for (int i = 0; i < themeCount; i++) if (next.checked(IDM_THEME_FIRST + i) != s.at(IDM_THEME_FIRST + i).checked) fail("another theme");
+        for (int i = 0; i < 3; i++) if (next.checked(IDM_LANGUAGE_FIRST + i) != s.at(IDM_LANGUAGE_FIRST + i).checked) fail("another language");
+        for (int i = 0; i < scaleCount; i++) if (next.checked(IDM_SCALE_FIRST + i) != s.at(IDM_SCALE_FIRST + i).checked) fail("another scale");
+        if (wrong > 10) break;
+    }
+    CHECK(wrong == 0);
 }

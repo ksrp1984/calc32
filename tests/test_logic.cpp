@@ -377,9 +377,9 @@ template <class Mode> class Session {
     // Is there a number for "(" to multiply? Not after "=", "(" and Back that has deleted all of it
     bool multiplies() const
     {
-        bool negated = false;                       // which gives a number after "=", but not after Back
+        bool negated = false;                       // which gives a number after "=" and "(", but 0 has no sign
         for (auto k = m_keys.rbegin(); k != m_keys.rend(); ++k) {
-            if (k->keys == "neg") negated = true;
+            if (k->keys == "neg") negated = negated || k->shown.v != 0;
             else if (k->keys != "ms" && k->keys != "m+") return k->keys == "(" ? negated : k->keys.find(" back") == std::string::npos;
         }
         return negated;
@@ -634,7 +634,7 @@ TEST_CASE("the expression line says what = will calculate")
     std::mt19937 random(1);
     const DecimalMode mode(true);
     int exact = 0, begins = 0, errors = 0, read = 0;
-    for (int i = 0; i < 6000; i++) {
+    for (int i = 0; i < 7000; i++) {
         prepare();
         core_set_layout(random() % 3 ? LAYOUT_SCIENTIFIC : LAYOUT_STANDARD);
         core_stat_open(1);

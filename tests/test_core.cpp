@@ -37,12 +37,22 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { S, "5 neg", "-5." },                { S, "5 neg neg", "5." },
     { S, "1.2.3", "1.23" },               { S, "8 + 5 ce 2 =", "10." },
     { S, "5 ms c 3 + mr =", "8." },       { S, "5 ms mc mr", "0." },
+    { I, "5 ms c 3 inv m+ mr", "2." },    { I, "5 ms 3 inv ms", "5." },         { I, "5 ms 3 inv ms mr", "3." },
+    { I, "3 inv ms", "0." },              { I, "3 inv ms mr", "3." },           { I, "5 ms 5 inv m+ mr", "0." },
+    // the memory keeps the number whatever the base and the size are
+    { I, "1.5 ms hex mr", "1" },          { I, "1.5 ms hex mr dec mr", "1.5" }, { I, "1 neg ms hex mr dec mr", "-1." },
+    { I, "300 ms hex byte mr dec mr", "300." }, { I, "1.5 ms hex 1 m+ mr", "2" },   { I, "1.5 ms hex 1 m+ dec mr", "2.5" }, { I, "hex F F ms dec 0.5 m+ hex 1 m+ dec mr", "256.5" },
+    { I, "8 exp 3 inv 2", "2." },           { I, "1.50 hyp", "1.5" },           { I, "2 + 12 inv x^y 3 =", "4.2894284851066637356160844238794" },
+    { I, "hex F F ms dec 0.5 m+ mr", "255.5" }, { I, "5 ms hex byte F F m+ mr", "4" }, { I, "hex byte F 0 ms word F F m+ mr", "1EF" },
+    { I, "1.5 ms hex 7 inv ms", "1" },    { I, "1.5 ms hex 7 inv ms dec mr", "7." },   { I, "1.5 ms hex mr * 2 =", "2" },
     // precedence and parentheses
     { I, "( 2 + 2 ) * 2 =", "8." },       { I, "2 * ( 3 + ( 4 - 1 ) ) =", "12." },
     { I, "2 + 3 x^y 2 =", "11." },        { I, "17 mod 5 =", "2." },
+    { I, "( 6 or 1 ) * 2 =", "14." },     { I, "2 * ( 6 xor 1 + 1 ) =", "8." },
     { I, "( 2 + 3 ) =", "5." },           { I, "( 2 * 3 ) sqrt x^2 =", "6." },
     { I, "( 2 + 3 ) = =", "5." },         { I, "( 2 + 3 = =", "5." },
     { I, "( 2 + 3 ) * 4 = =", "80." },    { I, "( 2 + 3 ) 7 =", "7." },
+    { I, "( 2 + 3 inv ) * 2 =", "10." },  { I, "inv ( 2 + inv 3 ) inv * 2 inv =", "10." },     // Inv is for the functions
     { I, "1 + ( 2 + 3 ) = =", "11." },    { I, "5 + ms * 3 =", "15." },
     { I, "5 + 1 / 0 + hex 7 =", "7" },   { S, "3 1/x * 3 - 1 =", "0." },
     { I, "( 1 + 2 ) + ( 3 + 4 ) + ( 5 * 6 ) =", "40." },  { I, "10 + 0 / 7 =", "10." },
@@ -75,6 +85,7 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     // but not after "=" or when the number was deleted; a number typed after ")" takes its place, as in Windows
     { I, "2 + 3 = ( - 1 ) =", "4." },     { I, "2 + 3 = ( 4 ) =", "4." },       { I, "2 + 3 = ms ( 4 ) =", "4." },
     { I, "2 + 3 ce ( 4 ) =", "6." },      { I, "2 + 3 back ( 4 ) =", "6." },    { I, "3 ce ( 4 ) =", "4." },
+    { I, "2 + 3 ce rad ( 4 ) =", "6." },  { I, "2 + 3 back mc ( 4 ) =", "6." },
     { I, "3 back neg ( 4 ) =", "4." },    { I, "2 + 3 = neg ( 4 ) =", "-20." },
     { I, "( 4 ) =", "4." },               { I, "3 c ( 4 ) =", "4." },           { I, "fe 2 + 3 ce ( 4 ) =", "6.e+0" },
     { I, "2 + 3 = x^2 ( 4 ) =", "100." }, { I, "( 2 + 3 ) 7 =", "7." },
@@ -94,12 +105,15 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { S, "200 * 10 % = =", "20." },       { S, "50 / 10 % =", "500." },
     { S, "5 %", "0." },                   { S, "5 + 3 = 50 %", "4." },
     { S, "2 + 200 * 10 % =", "22." },     { S, "5 + 3 = 10 =", "13." },
+    { S, "200 + 5 neg % =", "190." },     { S, "200 * 5 neg % =", "-10." },     { S, "55 + 19 neg % = =", "34.1" },
+    { I, "200 + ( 5 + 5 ) % * 2 =", "240." },   { I, "200 + 5 % hex =", "D2" }, { S, "9 exp 9 9 9 9 + 9 exp 9 9 9 9 %", "Error" },
     // Back or CE has deleted everything: 0 goes on, not the number before it
     { S, "5 + 2 back =", "5." },          { S, "100 + 5 back - 7 =", "93." },
     { S, "8 = 2 back + 3 =", "3." },      { S, "8 = 2 back 1/x", "Error" },
     { S, "9 sqrt 2 . back back + 1 =", "1." },   { S, "8 = 1 2 back back ms c mr", "0." },
     { I, "( 8 ) 2 back + 1 =", "1." },    { I, "hex A + B back =", "A" },
-    { I, "fe 5 + ce =", "5.e+0" },        { I, "8 fe ce + 1 =", "1.e+0" },
+    { I, "fe 5 + ce =", "5.e+0" },        { I, "8 fe ce + 1 =", "1.e+0" },      { I, "fe", "0.e+0" },     { I, "fe 5 back", "0." },
+    { I, "8 fe ce", "0." },               { I, "8 fe ce =", "0.e+0" },
     // small numbers: 32 significant digits
     { S, "30 1/x", "0.033333333333333333333333333333333" },
     { S, "0.000123", "0.000123" },        { S, "0.000123 + 0 =", "0.000123" },
@@ -135,8 +149,10 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
          "/ 5.057 / 2.577 * 9.289 * 4.467 * 9.595 / 9.711 / 7.991 * 6.229 * 5.757 * 2.079 = int", "115." },
     { I, "3 - 1 exp 35 neg = int", "2." },      { I, "1 exp 40 + 7 = mod 10 =", "7." },     // exact numbers stay as they are
     { I, "12.75 inv int", "0.75" },       { I, "1.5 dms", "1.3" },
-    { I, "1.3 inv dms", "1.5" },          { I, "15 exp 3 =", "15000." },
-    { I, "15 exp 3 neg =", "0.015" },
+    { I, "1.3 inv dms", "1.5" },          { I, "1.23 dms", "1.1348" },      { I, "1.1348 neg inv dms", "-1.23" },     // 13 minutes 48 seconds
+    { I, "12.3456789 dms", "12.204444404" },    { I, "12.204444404 inv dms", "12.3456789" },
+    { I, "359.9999 neg dms", "-359.595964" },   { I, "1.0001 inv dms", "1.0002777777777777777777777777778" },
+    { I, "15 exp 3 =", "15000." },        { I, "15 exp 3 neg =", "0.015" },
     // number bases
     { I, "255 hex", "FF" },               { I, "255 oct", "377" },
     { I, "10 bin", "1010" },              { I, "hex F F dec", "255." },
@@ -159,6 +175,22 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "0.5 n!", "0.88622692545275801364908374167057" },
     { I, "1 exp 50 =", "1.e+50" },        { I, "1 exp 9999 * 10 = = = = = = = = = = = =", "Error" },
     { I, "27 neg inv x^3", "-3." },       { I, "8 neg inv x^y 3 =", "-2." },
+    // the largest and the smallest numbers
+    { I, "1 exp 5 0 0 0 inv x^2", "1.e+2500" },         { I, "1 exp 5 0 0 0 neg inv x^2", "1.e-2500" },         { I, "1 exp 9 9 9 9 inv x^3", "1.e+3333" },
+    { I, "4 exp 5 0 0 0 x^y 0.5 =", "2.e+2500" },       { I, "8 neg exp 3 0 0 0 inv x^y 3 =", "-2.e+1000" },    { I, "32 neg exp 5 0 0 inv x^y 5 =", "-2.e+100" },
+    { I, "1 exp 9 9 9 9 log", "9999." },                { I, "1 exp 9 9 9 9 neg log", "-9999." },
+    { I, "1 exp 9 9 9 9 ln", "23023.548344847462794495896555389" },     { I, "1 exp 9 9 9 9 neg ln", "-23023.548344847462794495896555389" },
+    { I, "1 / 3 * 1 exp 9 9 9 9 =", "3.3333333333333333333333333333333e+9998" },
+    { I, "2 inv x^2 * 1 exp 9 9 9 9 * 5 =", "7.0710678118654752440084436210485e+9999" },    { I, "2 inv x^2 * 1 exp 9 9 9 9 * 10 =", "Error" },
+    { I, "2 inv x^2 * 1 exp 9 9 9 9 neg * 5 =", "7.0710678118654752440084436210485e-9999" },    { I, "1 exp 9 9 9 9 neg x^2", "0." },
+    { I, "9.9 exp 9 9 9 9 neg / 7 * 7 =", "9.9e-9999" },
+    { I, "1 exp 9 9 9 9 sin", "Error" },                { I, "1 exp 9 9 9 9 cos", "Error" },                    { I, "1 exp 9 9 9 9 tan", "Error" },    // at once
+    { I, "1 exp 100 sin", "-0.98480775301220805936674302458952" },              { I, "1 exp 30 inv tan", "89.999999999999999999999999999943" },
+    { I, "1 neg exp 30 inv tan", "-89.999999999999999999999999999943" },        { I, "grad 1 exp 30 inv tan", "99.999999999999999999999999999936" },
+    { I, "rad 1 exp 30 inv tan", "1.5707963267948966192313216916388" },         { I, "1 exp 9 9 9 9 neg inv tan", "5.7295779513082320876798154814105e-9998" },
+    { I, "30 hyp tan", "0.99999999999999999999999998248698" },                  { I, "200 hyp tan", "1." },
+    { I, "1 exp 9 9 9 9 hyp tan", "1." },               { I, "1 neg exp 9 9 9 9 hyp tan", "-1." },
+    { I, "1 exp 9 9 9 9 neg 1/x", "1.e+9999" },         { I, "1 exp 9 9 9 9 neg neg", "1.e+9999" },             { I, "1 exp 9 9 9 9 1/x", "1.e-9999" },
     { I, "1.5 fe", "1.5e+0" },            { I, "2 x^y 100 =", "1267650600228229401496703205376." },
     { I, "3 exp 40 1/x fe", "3.3333333333333333333333333333333e-41" },  { I, "0.05 fe", "5.e-2" },
     { I, "30 1/x fe", "3.3333333333333333333333333333333e-2" },         { I, "2 / 300 = neg fe", "-6.6666666666666666666666666666667e-3" },
@@ -185,6 +217,9 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { I, "hex 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 or dec 1 =", "9223372036854775809." },
     { I, "18446744073709551617 or hex 2 =", "3" },                      { I, "9223372036854775809 neg and hex F =", "F" },
     { I, "5 neg and 255 =", "251." },     { I, "5 neg xor 4 =", "-1." },        { I, "5 neg or 2 =", "-5." },
+    { I, "18446744073709551617 neg hex", "FFFFFFFFFFFFFFFF" },          { I, "36893488147419103233 hex", "1" },
+    { I, "5 inv lsh 3 =", "0.625" },      { I, "5 lsh 3 neg =", "0.625" },      { I, "5 inv lsh 3 neg =", "40." },
+    { I, "5 lsh 3.9 =", "40." },          { I, "1 lsh 50000 =", "Error" },      { I, "1 inv lsh 50000 =", "Error" },
     { I, "7019.22 xor 1 =", "7018." },    { I, "7.9 neg or 0 =", "-7." },       { I, "7.9 neg not", "6." },
     { I, "1 neg not", "0." },             { I, "1 neg not xor 5 =", "5." },     { I, "0 neg not", "-1." },
     { I, "46 n! xor 46 n! =", "0." },     { I, "46 n! mod 1000007 =", "177886." },
@@ -198,6 +233,17 @@ static const struct { int layout; const char *keys, *expected; } known[] = {
     { S, "2 + 9 sqrt =", "5." },          { S, "2 + 9 sqrt + 1 =", "6." },
     { I, "hex 2 x^y 3 =", "8" },      { I, "100000 hyp sin", "Error" },
 };
+
+// "M" is shown as long as the memory is not 0, as in XP
+TEST_CASE("the sign of the memory")
+{
+    static const struct { const char *keys, *sign; } table[] = {
+        { "", "" },             { "5 ms", "M" },              { "5 m+", "M" },         { "0 ms", "" },           { "0 m+", "" },
+        { "5 ms mc", "" },      { "5 ms c", "M" },            { "5 ms ce 1 / 0 =", "M" },  { "5 ms 0 ms", "" },  { "5 ms 5 neg m+", "" },
+        { "5 ms 5 inv m+", "" },    { "5 ms 6 inv m+", "M" }, { "5 ms 0 inv ms", "" }, { "3 inv ms", "M" },      { "5 ms hex dec", "M" },
+        { "0.5 ms hex", "M" },  { "hex byte F F ms 1 m+", "" } };
+    for (const auto &t : table) DYNAMIC_SECTION(t.keys) { run(I, t.keys); CHECK(std::string(core_memory()) == t.sign); }
+}
 
 // One line of the table: test_core "known answers" -c "10 + 0 / 7 ="
 TEST_CASE("known answers")
@@ -213,6 +259,9 @@ static const struct { const char *keys, *expected; } integers[] = {
     { "hex 9 not", "FFFFFFFFFFFFFFF6" },  { "oct byte 5 not", "372" },          { "bin byte 101 not", "11111010" },
     { "hex byte 4 0 x^2", "0" },          { "hex byte 1 1 x^2", "21" },         { "hex byte 7 x^3", "57" },
     { "hex byte 1 1 x^3", "31" },         { "hex byte 6 n!", "D0" },            { "hex byte 9 neg", "F7" },
+    { "hex 0 not x^2", "1" },             { "hex 0 not x^3", "FFFFFFFFFFFFFFFF" },  { "hex 1 2 3 4 5 6 7 8 9 A B C x^2", "33F68D27BDC6BA10" },
+    { "hex 0 n!", "1" },                  { "hex 1 4 n!", "21C3677C82B40000" }, { "hex 1 5 n!", "C5077D36B8C40000" },     // 21! is more than 64 bits
+    { "hex 2 8 n!", "FF05254000000000" }, { "hex 4 1 n!", "8000000000000000" }, { "hex 4 2 n!", "0" },  { "hex 0 not n!", "0" },
     { "hex byte 5 not dec", "250." },     { "hex dword 0 not dec", "4294967295." },
     { "hex byte 5 not + 1 =", "FB" },     { "hex byte 5 not / 2 =", "7D" },
     { "hex 1 2 3 4 ms byte mr", "34" },   { "hex 1 2 3 4 ms byte mr qword mr", "1234" },
@@ -321,6 +370,33 @@ TEST_CASE("functions of a result are those of the number on the display")
     }
     CHECK(wrong == 0);
     CHECK(checked > 4000);
+}
+
+// 0.00999999... with more digits than there is room for is 0.01, and so is 0.01000...01: the 33rd digit decides
+TEST_CASE("next to a power of ten")
+{
+    int wrong = 0;
+    for (int zeros = 1; zeros <= 40; zeros++) for (const std::string sign : { "+", "-" }) for (size_t place = 30; place <= 36; place++) for (const char tail : { '4', '6' }) {
+        // 1 - 4e-32 or 1 + 6e-33, divided by a power of ten: exact numbers
+        const std::string typed = "1 " + sign + " " + tail + " exp " + std::to_string(place) + " neg = / 1 exp " + std::to_string(zeros) + " =", got = run(I, typed);
+        press("fe");
+        std::string digits = sign == "+" ? "1" + std::string(40, '0') : std::string(place - 1, '9') + std::string(40, '0');
+        if (sign == "+") digits[place] = tail; else digits[place - 1] = char('0' + 10 - (tail - '0'));
+        int first = sign == "+" ? zeros : zeros + 1;                                // the place of the first digit after the point
+        const bool up = digits[32] >= '5';
+        digits.erase(32);
+        for (size_t i = 32; up && i-- > 0; ) {
+            if (digits[i] != '9') { digits[i]++; break; }
+            digits[i] = '0';
+            if (i == 0) { digits = "1"; first--; }
+        }
+        digits.erase(digits.find_last_not_of('0') + 1);
+        const std::string scientific = digits.substr(0, 1) + "." + digits.substr(1) + "e-" + std::to_string(first),
+                          usual = int(digits.size()) + first <= 35 ? "0." + std::string(size_t(first - 1), '0') + digits : scientific;
+        if ((got != usual || core_display() != scientific) && wrong++ < 10)
+            FAIL_CHECK(typed << ": " << got << " and " << core_display() << ", not " << usual << " and " << scientific);
+    }
+    CHECK(wrong == 0);
 }
 
 TEST_CASE("whole results of up to 32 digits")
@@ -595,7 +671,7 @@ TEST_CASE("bits of the number")
     }
     SECTION("pasted, from the history, from the statistics, digit grouping") {
         run(S, "");
-        core_paste("70+19=");
+        paste("70+19=");
         CHECK(bits() == "59/64");
         press("+ 1 =");
         core_history_load(1);
@@ -638,7 +714,7 @@ TEST_CASE("every bit")
         for (int n = 0; n < 64; n++) {
             CAPTURE(m.keys, start, n);
             run(I, m.keys);
-            core_paste(text(start, m.base).c_str());
+            paste(text(start, m.base).c_str());
             REQUIRE(core_display() == text(start, m.base) + point);
             REQUIRE((core_press(IDC_BIT_FIRST + n) != 0) == (n < m.size));
             REQUIRE(core_display() == text(n < m.size ? start ^ (1ULL << n) : start, m.base) + point);
@@ -774,18 +850,32 @@ static const struct { const char *keys, *expected; } errors[] = {
     { "1 / 0 = 5 dec 7", "Error" },       { "hex 5 / 0 = hex 7", "Error" },     // the same base again changes nothing
     { "1 / 0 = rad ce 5 + 3 =", "8." },   { "1 / 0 = rad c pi cos", "-1." },    // the angle is switched all the same
     { "5 + 0 ln c 3 =", "3." },           { "5 + 0 ln hex 3 =", "3" },          { "5 + 0 ln hex dec 3 =", "3." },
-    { "hex 5 + F F n! byte 3 =", "3" },   { "5 + ( 0 ln hex 3 ) =", "3" },
+    { "hex 5 + 7 / 0 - byte 3 =", "3" },  { "5 + ( 0 ln hex 3 ) =", "3" },
+    { "1 / 0 = exp", "Error" },           { "0 1/x exp", "Error" },             { "0 1/x rad", "Error" },   { "0 1/x mc", "Error" },
+    { "0 1/x )", "Error" },               { "0 1/x fe", "Error" },              { "7 dat c s exp", "Error" },
+    { "0 1/x inv ms", "Error" },          { "2 ms 0 1/x dec mr", "Error" },
 };
 
 TEST_CASE("after an error")
 {
     for (const auto &k : errors) DYNAMIC_SECTION(k.keys) CHECK(run(I, k.keys) == k.expected);
+    SECTION("the word may be any") {
+        for (const std::string word : { "Ошибка", "0", "-1" }) for (const auto &k : errors) {
+            prepare();
+            core_set_layout(I);
+            core_stat_open(1);
+            core_set_error_text(word.c_str());
+            press(k.keys);
+            CAPTURE(word, k.keys);
+            CHECK(core_display() == (std::string(k.expected) == "Error" ? word : k.expected));
+        }
+    }
 }
 
 TEST_CASE("after an error: paste, mode, statistics, history")
 {
     run(I, "1 / 0 =");
-    core_paste("2+3=");                         // pasting begins with CE
+    paste("2+3=");                         // pasting begins with CE
     CHECK(std::string(core_display()) == "5.");
 
     run(I, "5 + 0 ln");
@@ -826,6 +916,8 @@ static const struct { int layout; const char *keys, *expected; int count; } entr
     { S, "9 sqrt ce + 1 =", "+1 = 1", 1 },               { S, "2 ms 9 sqrt mr + 1 =", "2 + 1 = 3", 1 },
     { S, "5 =", "", 0 },   { S, "1 / 0 =", "", 0 },         { S, "2 + 3", "", 0 },
     { S, "2 + 3 = c", "2 + 3 = 5", 1 },                     { S, "2 + 3 = 1 / 0 =", "2 + 3 = 5", 1 },
+    { S, "55 + 19 neg % = =", "44.55 + (-10.45) = 34.1", 2 },   { I, "1 exp 9 9 9 9 * 10 =", "", 0 },
+    { I, "5 neg * hex 2 =", "(-5)[dec] * 2 = FFFFFFFFFFFFFFF6", 1 },
 };
 
 TEST_CASE("history")
@@ -886,11 +978,16 @@ static const struct { const char *keys, *expected; } lines[] = {
     // functions
     { "9 sqrt", "sqrt(9)" },              { "2 + 9 sqrt", "2 + sqrt(9)" },      { "( 2 + 3 ) x^2", "sqr(2 + 3)" },
     { "( 3 ) sin", "sin(3)" },            { "rad 1 cos", "cos rad(1)" },        { "30 sin neg", "negate(sin(30))" },
+    { "grad 1 sin", "sin grad(1)" },      { "rad 1 inv tan", "atan rad(1)" },   { "rad 1 hyp sin", "sinh(1)" },
+    { "grad 1 inv hyp tan", "atanh(1)" }, { "rad 1 ln", "ln(1)" },              { "grad 1 log", "log(1)" },
+    { "inv pi", "2\xCF\x80" },            { "0 int rad exp 5", "0e+5" },        { "hex 1 2 3 4 not word", "EDCB" },
     { "9 sqrt 5", "5" },                  { "2 + 9 sqrt 5", "2 + 5" },          { "2 + sqrt", "2 + sqrt(2)" },
     { "9 sqrt fe", "sqrt(9)" },           { "9 sqrt ms", "sqrt(9)" },           { "7 ms 9 sqrt inv ms", "7" },
+    { "9 sqrt inv m+", "sqrt(9)" },       { "( 2 + 3 ) pi * 2", "\xCF\x80 * 2" },
     // percent
     { "200 + 10 %", "200 + 10%" },        { "200 * 10 %", "200 * 10%" },        { "5 + 200 * 10 %", "5 + 200 * 10%" },
     { "200 + 10 % -", "200 + 10% -" },    { "200 + ( 5 + 5 ) %", "200 + (5 + 5)%" }, { "200 + 5 = 10 %", "20.5" },
+    { "200 + 5 neg %", "200 + (-5)%" },   { "200 + ( 5 + 5 ) % * 2 =", "200 + (5 + 5)% * 2 =" }, { "55 + 19 neg % = =", "44.55 + (-10.45) =" },
     // the result: the calculation stays above it until another one begins
     { "2 + 3 =", "2 + 3 =" },             { "2 + 3 = =", "5 + 3 =" },           { "2 + =", "2 + 2 =" },
     { "( ( 2 + 3 ) + 4 ) * 2 =", "((2 + 3) + 4) * 2 =" },                       { "2 * ( 3 + 4 =", "2 * (3 + 4) =" },
@@ -911,6 +1008,13 @@ static const struct { const char *keys, *expected; } lines[] = {
     { "hex F F + 1 =", "FF + 1 =" },      { "10 + hex", "10[dec] +" },          { "10 + 15 hex", "10[dec] + F" },
     { "10 + hex A =", "10[dec] + A =" },  { "hex 1 2 3 4 byte", "34" },         { "hex F + byte", "F +" },
     { "hex 1 2 3 3 + 1 = byte", "34" },   { "hex F + 1 = byte", "F + 1 =" },
+    { "hex F F + dec", "FF[hex] +" },     { "oct 7 7 + dec 1 =", "77[oct] + 1 =" }, { "bin 1 1 + dec 1 =", "11[bin] + 1 =" },
+    { "9 sqrt hex", "3" },                { "2 + 9 sqrt hex", "2[dec] + 3" },   { "200 + 5 % hex", "200[dec] + A" },
+    { "2 + 3 * hex 4 =", "2[dec] + 3[dec] * 4 =" }, { "2 * 3 + hex 4 =", "(2 * 3)[dec] + 4 =" },
+    { "( 2 + 3 ) * hex 4 =", "(2 + 3)[dec] * 4 =" }, { "2 * ( 9 sqrt hex ) =", "2[dec] * (3) =" },
+    { "hex F F + oct dec 1 =", "FF[hex] + 1 =" },   { "hex F F + oct 1 + dec 1 =", "(FF[hex] + 1)[oct] + 1 =" },   // each is marked once
+    { "5 neg + hex 3 =", "(-5)[dec] + 3 =" },       { "5 neg x^y hex 2 =", "(-5)[dec] ^ 2 =" },
+    { "5 + 3 neg = hex =", "2 + (-3)[dec] =" },     { "- 3 x^y hex 2 =", "-3[dec] ^ 2 =" },
     // an error: what it came from, until something else is on the display
     { "1 / 0 =", "1 / 0 =" },             { "0 / =", "0 / 0 =" },               { "1 / 0 +", "1 / 0 +" },
     { "2 + 5 / 0 -", "2 + 5 / 0 -" },     { "5 / 0 x^y +", "5 / 0 +" },         { "1 / 0 %", "1 / 0%" },
@@ -932,24 +1036,40 @@ TEST_CASE("expression line")
     for (const auto &l : lines) DYNAMIC_SECTION(l.keys) { run(I, l.keys); CHECK(line() == l.expected); }
 }
 
+TEST_CASE("expression line: the names of all functions")
+{
+    static const struct { const char *keys, *name; bool angle; } table[] = {
+        { "sin", "sin", true },     { "inv sin", "asin", true },    { "hyp sin", "sinh", false },   { "inv hyp sin", "asinh", false },
+        { "cos", "cos", true },     { "inv cos", "acos", true },    { "hyp cos", "cosh", false },   { "inv hyp cos", "acosh", false },
+        { "tan", "tan", true },     { "inv tan", "atan", true },    { "hyp tan", "tanh", false },   { "inv hyp tan", "atanh", false },
+        { "ln", "ln", false },      { "inv ln", "e^", false },      { "log", "log", false },        { "inv log", "10^", false },
+        { "x^2", "sqr", false },    { "inv x^2", "sqrt", false },   { "x^3", "cube", false },       { "inv x^3", "cbrt", false },
+        { "sqrt", "sqrt", false },  { "1/x", "1/", false },         { "n!", "fact", false },        { "not", "not", false },
+        { "int", "int", false },    { "inv int", "frac", false },   { "dms", "dms", false },        { "inv dms", "degrees", false } };
+    for (const auto &f : table) for (const std::string unit : { "deg", "rad", "grad" }) {
+        run(I, unit + " 1 " + f.keys);
+        CHECK(line() == f.name + (f.angle && unit != "deg" ? " " + unit : "") + "(1)");
+    }
+}
+
 TEST_CASE("expression line: other ways to change the number")
 {
     run(I, "");
-    core_paste("(2+3)*4");
+    paste("(2+3)*4");
     CHECK(line() == "(2 + 3) * 4");
-    for (const char *text : { "2-(-3)", "-3+5", "-(2+3)*(-4)", "(-3)", "(+3)" }) {
+    for (const char *text : { "2-(-3)", "-3+5", "-(2+3)*(-4)", "(-3)" }) {
         press("c");
-        core_paste(text);
+        paste(text);
         std::string got = line();
         got.erase(std::remove(got.begin(), got.end(), ' '), got.end());
         CHECK(got == text);
     }
     press("c");
-    core_paste("2(3+4)(5)");
+    paste("2(3+4)(5)");
     CHECK(line() == "2 * (3 + 4) * (5)");
     press("c");
-    core_paste("(2+3)*4");
-    core_paste("=");                                        // pasting begins with CE
+    paste("(2+3)*4");
+    paste("=");                                        // pasting begins with CE
     CHECK(line() == "(2 + 3) * 0 =");
 
     run(I, "7 * 6 = 5 +");
@@ -998,7 +1118,26 @@ TEST_CASE("expression line: other ways to change the number")
     CHECK(std::string(core_display()) == "Error");
     CHECK(line() == "2 + 9e+9999");
 
-    run(I, "( 5 + 3");                                      // another mode puts 0 in place of the number, no more
+    run(I, "2 + 3 =");                                      // another mode begins with 0, as the standard one does
+    core_set_layout(S);
+    CHECK(std::string(core_display()) == "0.");
+    CHECK(line() == "");
+    run(I, "fe 5 =");
+    core_set_layout(S);
+    press("5 =");
+    CHECK(std::string(core_display()) == "5.");
+    run(I, "hex byte");
+    core_set_layout(S);
+    core_set_layout(I);
+    press("hex 1 F F");
+    CHECK(std::string(core_display()) == "1FF");
+    run(I, "hex F F +");
+    core_set_layout(S);
+    press("1 =");
+    CHECK(line() == "FF[hex] + 1 =");
+    CHECK(std::string(core_display()) == "256.");
+
+    run(I, "( 5 + 3");                                      // it puts 0 in place of the number, no more
     core_set_layout(S);
     CHECK(line() == "(5 + 0");
     core_set_layout(I);
@@ -1024,6 +1163,34 @@ TEST_CASE("expression line: other ways to change the number")
     }
 }
 
+// A text of more than 1000 characters is replaced by the value; the calculation is the same
+TEST_CASE("expression line: a very long calculation")
+{
+    auto ones = [](int n) { std::string s; while (n--) s += " + 1"; return s; };
+    run(I, "");
+    for (int i = 1; i <= 1000; i++) {
+        press("1 +");
+        if (i == 250) CHECK(line() == "1" + ones(249) + " +");
+        if (i == 251) CHECK(line() == "251 +");
+    }
+    CHECK(line() == "751" + ones(249) + " +");
+    press("* 2 =");
+    CHECK(line() == "(751" + ones(249) + ") * 2 =");
+    CHECK(std::string(core_display()) == "2000.");
+    run(I, "");
+    for (int i = 1; i <= 251; i++) press("1 +");
+    press("* 2 =");
+    CHECK(line() == "251 * 2 =");                               // it is a number now, without parentheses
+
+    run(I, "9 sqrt");
+    for (int i = 0; i < 76; i++) press("neg int");              // int(negate(...)): 13 characters more
+    CHECK(line().size() == 7 + 76 * 13);
+    press("neg int");
+    CHECK(line() == "-3");
+    press("+ 2 =");
+    CHECK(line() == "-3 + 2 =");
+}
+
 TEST_CASE("many parentheses")
 {
     std::string open, close;
@@ -1036,6 +1203,12 @@ TEST_CASE("many parentheses")
     press("5 =");
     CHECK(std::string(core_display()) == "5.");
     CHECK(std::string(core_paren()) == "");
+
+    run(I, "");
+    for (int i = 0; i < 1000; i++) press("(");
+    CHECK(std::string(core_paren()) == "(=1000");
+    press("5 =");
+    CHECK(std::string(core_display()) == "5.");
 }
 
 TEST_CASE("history: back to the display")
@@ -1075,25 +1248,119 @@ TEST_CASE("history: back to the display")
     CHECK(core_history_count() == 0);
 }
 
-// Pasted characters go the same way as the keys
-TEST_CASE("pasting digits that do not fit")
+// A number that was calculated in another base or size is put on the display as it would be converted there
+TEST_CASE("loading into another number base")
 {
-    run(I, "hex byte");
-    core_paste("1FF");
-    CHECK(std::string(core_display()) == "1F");
-    run(I, "bin");
-    core_paste("1021");
-    CHECK(std::string(core_display()) == "101");
-    run(I, "oct");
-    core_paste("189");
-    CHECK(std::string(core_display()) == "1");
+    static const struct { const char *keys, *base, *display, *twice; } table[] = {
+        { "1.5", "hex", "1", "2" },           { "300", "hex byte", "2C", "58" },    { "hex 1 2 3 4", "byte", "34", "68" },
+        { "7 neg", "hex byte", "F9", "F2" },  { "hex F F", "dec", "255.", "510." }, { "hex F F", "bin", "11111111", "111111110" },
+        { "1.5", "hex dec", "1.5", "3." } };
+    for (const auto &t : table) DYNAMIC_SECTION(t.keys << " " << t.base) for (const bool history : { true, false }) {
+        run(I, std::string(t.keys) + " + 0 = dat ce " + t.base);
+        if (history) core_history_load(0); else core_stat_load(0);
+        CHECK(std::string(core_display()) == t.display);
+        press("+ =");
+        CHECK(std::string(core_display()) == t.twice);
+    }
+    run(I, "hex 1 2 3 4 + 0 = byte");
+    core_history_load(0);
+    press("word");
+    CHECK(std::string(core_display()) == "34");             // the rest is not hidden, it is not there
 }
 
-TEST_CASE("statistics in a smaller size")
+TEST_CASE("statistics: the collected numbers")
 {
-    run(I, "hex 1 2 3 4 dat byte");
-    core_stat_load(0);
-    CHECK(std::string(core_display()) == "34");
+    auto texts = [] {
+        std::string all;
+        for (int i = 0; i < calc_stat_count(); i++) {
+            char text[300];
+            core_stat_text(i, text, sizeof(text));
+            all += std::string(text) + " ";
+        }
+        return all;
+    };
+    run(I, "1.5 dat 2 dat hex F F dat dec 4 dat");
+    CHECK(texts() == "1.5 2 FF 4 ");                        // each in its own base
+    char none[10] = "x";
+    core_stat_text(4, none, sizeof(none));                  // there are only four of them
+    CHECK(std::string(none) == "");
+    core_stat_load(4);
+    CHECK(std::string(core_display()) == "4.");
+    core_stat_delete(4);
+    CHECK(calc_stat_count() == 4);
+    core_stat_load(2);
+    CHECK(std::string(core_display()) == "255.");
+    core_stat_delete(3);                                    // the last one
+    CHECK(texts() == "1.5 2 FF ");
+    core_stat_delete(0);                                    // the first one
+    CHECK(texts() == "2 FF ");
+    press("5 dat");
+    core_stat_delete(1);                                    // one in the middle
+    CHECK(texts() == "2 5 ");
+    press("sum");
+    CHECK(std::string(core_display()) == "7.");
+    core_stat_clear();
+    CHECK(texts() == "");
+    press("sum");
+    CHECK(std::string(core_display()) == "0.");
+    press("8 dat");
+    CHECK(texts() == "8 ");
+    core_stat_delete(0);
+    CHECK(calc_stat_count() == 0);
+}
+
+TEST_CASE("statistics against the definitions")
+{
+    std::mt19937 r(11);
+    for (int i = 0; i < 300; i++) {
+        const bool hex = i % 4 == 3;
+        const int n = i < 4 ? 1 : 2 + int(r() % 9);
+        std::vector<double> x;
+        std::string keys = hex ? "hex " : "";
+        for (int k = 0; k < n; k++) {
+            char number[20];
+            const int v = int(r() % 100000);
+            const bool minus = !hex && r() % 3 == 0;
+            snprintf(number, sizeof(number), hex ? "%X" : "%d", v);
+            for (const char *c = number; *c; c++) keys += std::string(1, *c) + " ";
+            if (!hex) keys += "/ 1 0 0 = ";
+            keys += minus ? "neg dat " : "dat ";
+            x.push_back((hex ? v : v / 100.0) * (minus ? -1 : 1));
+        }
+        double sum = 0, squares = 0, deviations = 0;
+        for (double v : x) { sum += v; squares += v * v; }
+        for (double v : x) deviations += (v - sum / n) * (v - sum / n);
+        const struct { const char *keys; double expected; } results[] = {
+            { "sum", sum }, { "inv sum", squares }, { "ave", sum / n }, { "inv ave", squares / n },
+            { "inv s", std::sqrt(deviations / n) }, { "s", std::sqrt(deviations / (n - 1)) } };
+        for (const auto &t : results) {
+            const std::string shown = run(I, keys + t.keys);
+            INFO(keys << t.keys << ": " << shown);
+            CHECK(!core_checked(IDC_CHECK_INV));
+            if (n == 1 && !std::strcmp(t.keys, "s")) { CHECK(shown == "Error"); continue; }     // it needs two numbers
+            double got = 0;
+            if (hex) got = double(std::stoull(shown, nullptr, 16));
+            else     REQUIRE(toDouble(shown, &got));
+            if (hex) CHECK(got == std::floor(t.expected + 1e-9));                               // a whole number
+            else     CHECK(std::fabs(got - t.expected) <= 1e-13 * std::max(1.0, squares));
+        }
+    }
+}
+
+TEST_CASE("a constant takes the place of the number")
+{
+    static const struct { const char *keys, *display, *line; } table[] = {
+        { "", "299792458.", "c" },            { "7", "299792458.", "c" },           { "1.5 exp 3", "299792458.", "c" },
+        { "9 sqrt", "299792458.", "c" },      { "9 sqrt rad", "299792458.", "c" },  { "9 sqrt fe", "2.99792458e+8", "c" },
+        { "2 + 3 =", "299792458.", "c" },     { "2 + 3", "299792458.", "2 + c" },   { "2 +", "299792458.", "2 + c" },
+        { "( 2 + 3 )", "299792458.", "c" },   { "7 ms c mr", "299792458.", "c" },   { "1 / 0 =", "Error", "1 / 0 =" },
+        { "0 1/x", "Error", "1/(0)" },        { "hex 7", "7", "7" } };
+    for (const auto &t : table) DYNAMIC_SECTION(t.keys) {
+        run(I, t.keys);
+        core_constant("c", "299792458");
+        CHECK(std::string(core_display()) == t.display);
+        CHECK(line() == t.line);
+    }
 }
 
 TEST_CASE("functions match libm on a grid of values")
@@ -1124,6 +1391,28 @@ TEST_CASE("digit grouping and copying")
     core_copy_text(copy, sizeof(copy));
     CHECK(std::string(core_display()) == "-1\xC2\xA0" "234\xC2\xA0" "567,891");
     CHECK(std::string(copy) == core_display());
+    core_set_locale(".", " ");
+    CHECK(std::string(core_display()) == "-1 234 567.891");
+
+    static const struct { const char *keys, *display; } table[] = {
+        { "", "0." },                         { "1 2 3", "123." },                  { "1 2 3 4", "1,234." },            { "1 2 3 neg", "-123." },
+        { "1 2 3 4 5 6 neg", "-123,456." },   { "1 2 3 4 5 6 7 . 8 9 0 1", "1,234,567.8901" },  { "0 . 1 2 3 4 5", "0.12345" },
+        { "1 2 3 4 5 exp 6", "12,345.e+6" },  { "fe 1 2 3 4 . 5", "1,234.5" },      { "fe 1 2 3 4 . 5 =", "1.2345e+3" },
+        { "1 exp 5 0 =", "1.e+50" },          { "1 2 3 4 back", "123." },           { "1 0 0 0 1/x", "0.001" },         { "1 / 0 =", "Error" },
+        { "hex 1 2 3 4", "1234" },            { "hex 1 2 3 4 5", "1 2345" },        { "hex 0 not", "FFFF FFFF FFFF FFFF" },
+        { "oct 1 2 3", "123" },               { "oct 1 2 3 4 5 6 7", "1 234 567" }, { "bin 1 0 1 0", "1010" },
+        { "bin 1 0 1 0 1 0 1 0 1", "1 0101 0101" } };
+    for (const auto &t : table) DYNAMIC_SECTION(t.keys) {
+        prepare();
+        core_set_layout(I);
+        core_set_grouping(1);
+        press(t.keys);
+        CHECK(std::string(core_display()) == t.display);
+        core_set_grouping(0);
+        std::string plain = t.display;
+        plain.erase(std::remove_if(plain.begin(), plain.end(), [](char c) { return c == ',' || c == ' '; }), plain.end());
+        CHECK(core_display() == plain);
+    }
 }
 
 // A GUI toolkit enables the system locale, where printf/scanf may expect a decimal comma
@@ -1134,16 +1423,6 @@ TEST_CASE("the system locale does not break parsing")
     const std::string got = run(S, "1.5 + 2.25 =");
     std::setlocale(LC_ALL, "C");
     CHECK(got == "3.75");
-}
-
-TEST_CASE("pasting")
-{
-    prepare();
-    core_paste("(2+3)*4,5=");
-    CHECK(std::string(core_display()) == "22.5");
-    core_reset();
-    core_paste("12 abc 34");
-    CHECK(std::strlen(core_display()) > 0);
 }
 
 // Nothing may crash or hang (most useful with -DSANITIZE=ON)

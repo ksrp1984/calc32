@@ -1,6 +1,7 @@
 // The clipboard, the settings file and the locale, as Qt sees them
 #pragma once
 #include "window.h"
+#include <QByteArray>
 
 class QtClipboard : public calc32::Clipboard {
 public:
@@ -16,3 +17,9 @@ public:
 };
 
 calc32::System qtSystem();
+
+// QT_SCALE_FACTOR for Options -> Scale: percent of the factor that the user has set, if any
+QByteArray scaleFactor(const QByteArray &outer, int percent);
+
+// At the first start: the settings that were saved under the former name of the program
+void takeOldSettings();

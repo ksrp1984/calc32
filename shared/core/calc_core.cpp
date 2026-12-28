@@ -9,9 +9,12 @@
 #include "conv_table.h"
 #include "calc_core.h"
 #include "tables.inc"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <deque>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,8 @@ static char error_text[64] = "Error";
 static void core_command(int idc);
 static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int base);
 static bool shows_zero(void);
+static void convert_text2number(calc_number_t *a);
+static void display_rpn_result(calc_number_t *rpn);
 
 /* ---------- what was calculated, as text: for the history and the expression line ----------
  *
@@ -117,9 +122,9 @@ static std::string value_text(const calc_node_t &value)
 static const char *sign(unsigned int op)
 {
     static const char *const signs[] = {        /* in the order of RPN_OPERATOR_* */
-        "", "", "", "Or", "Xor", "And", "Lsh", "Rsh", "+", "-", "*", "/", "Mod", "^", "yroot"
+        "", "", "", "Or", "Xor", "And", "Lsh", "Rsh", "+", "-", "*", "/", "Mod", "^", "yroot", ""
     };
-    return op < SIZEOF(signs) ? signs[op] : "";
+    return signs[op];
 }
 
 static bool negative(const expr_t &e) { return e.number && e.text[0] == '-'; }
@@ -150,8 +155,8 @@ static void mark_base(void)
     const char *const name = calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]"
                            : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]";
     auto mark = [name](expr_t &e) {
-        if (e.text.empty() || (e.prec == expr_t::ATOM && e.text.back() == ']')) return;
-        e.text = in_parentheses(e, e.prec < expr_t::ATOM) + name;
+        if (e.text.empty() || e.text.back() == ']') return;
+        e.text = in_parentheses(e, e.prec < expr_t::ATOM || negative(e)) + name;
         e.prec = expr_t::ATOM;
         e.number = e.grouped = false;
     };
@@ -167,7 +172,6 @@ static void pending_clear(void)
     op_pressed = 0;
     repeat_op = 0;
     rpn_zero(&left_value);
-    rpn_zero(&repeat_value);
 }
 
 static int pending_parens(void)
@@ -180,8 +184,7 @@ static int pending_parens(void)
 /* Runs the pending operations of at least this precedence, up to the nearest "(" */
 static void pending_run(pending_t *x, int min_prec)
 {
-    while (!pending.empty() && pending.back().operation != RPN_OPERATOR_PARENT
-           && precedence(pending.back().operation) >= min_prec) {
+    while (!pending.empty() && precedence(pending.back().operation) >= min_prec) {
         pending_t left = pending.back();
         pending.pop_back();
         rpn_copy(&repeat_value, &x->number);
@@ -189,12 +192,11 @@ static void pending_run(pending_t *x, int min_prec)
         repeat_op = left.operation;
         repeat_source = x->source;
         if (!x->source.text.empty() && x->source.text.back() == '%') {      /* 55 - 19 % = = takes away 10.45 again, not 19% */
-            repeat_source = expr_t();
             repeat_source.text = value_text(*x);
             repeat_source.number = true;
         }
         run_operator(x, &left, x, left.operation);
-        if (calc.is_nan) { pending_clear(); return; }
+        if (calc.is_nan) return;
         join(&x->source, left.source, left.operation, *x);
     }
 }
@@ -250,7 +252,7 @@ static void add_to_history(const pending_t &x)
     entry.number = x.number;
     entry.base = calc.base;
     prepare_rpn_result(&entry.number, buffer, sizeof(buffer), calc.base);
-    if (calc.is_nan) return;
+    if (calc.is_nan) return;                                /* "1 / 0 =" */
     entry.expression = in_parentheses(x.source, false);
     entry.result = number_text(buffer);
     history.push_front(entry);
@@ -259,8 +261,7 @@ static void add_to_history(const pending_t &x)
 
 static void percent_text(expr_t *e)
 {
-    const bool minus = e->number && e->text[0] == '-';
-    e->text = in_parentheses(*e, e->prec < expr_t::ATOM || minus) + "%";
+    e->text = in_parentheses(*e, negative(*e)) + "%";
     e->prec = expr_t::ATOM;
     e->number = e->grouped = false;
 }
@@ -280,19 +281,18 @@ static void pending_percent(void)
         /* 200 * 10 % is 20 at once. XP shows 20 too, but its "=" then gives 200 * 20 */
         run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
         x.source = percent;
-        if (!calc.is_nan) pending_run(&x, precedence(op));
+        pending_run(&x, precedence(op));
         repeat_op = 0;                                      /* 200 * 10 % = stays 20 */
     } else {
         /* 75 + 63 % shows 47.25, "=" adds it */
         rpn_copy(&left.number, op != RPN_OPERATOR_PARENT ? &pending.back().number : &left_value);
         run_operator(&x, &left, &x, RPN_OPERATOR_MULT);
-        if (!calc.is_nan) run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
+        run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
         x.source = op != RPN_OPERATOR_PARENT ? percent : expr_t();      /* of the last result: only the number is shown */
     }
     rpn_copy(&calc.code, &x.number);
     shown = x.source;
-    if (calc.is_nan) pending_clear();
-    else             finished.clear();
+    if (!calc.is_nan) finished.clear();
 }
 
 static void pending_equal(void)
@@ -321,8 +321,7 @@ static void pending_equal(void)
             }
         }
     }
-    if (calc.is_nan) pending_clear();
-    else             add_to_history(x);
+    add_to_history(x);
     shown = expr_t();
     rpn_copy(&calc.code, &x.number);
     rpn_copy(&left_value, &x.number);
@@ -333,7 +332,7 @@ static void pending_operator(unsigned int op)
 {
     pending_t x = current_node();
 
-    if (op_pressed && !pending.empty()) {                   /* 5 + * 3: the operator is replaced */
+    if (op_pressed) {                                       /* 5 + * 3: the operator is replaced */
         x = pending.back();
         pending.pop_back();
     } else if (!entered && shows_zero())                    /* ( - 3: nobody has typed the 0 */
@@ -353,14 +352,13 @@ static void pending_open(void)
 {
     pending_t p;
     /* 2 ( 3 ) is 2 * (3), but not after "=" and not if the number was deleted */
-    const bool multiply = !op_pressed && entered && finished.empty() && calc.buffer[0];
+    const bool multiply = entered && finished.empty() && calc.buffer[0];
     if (multiply) pending_operator(RPN_OPERATOR_MULT);
     if (calc.is_nan) return;
     if (multiply || op_pressed) rpn_zero(&calc.code);       /* 2 - ( - 3 ) is 2 - (0 - 3), not 2 - (2 - 3) */
     op_pressed = 0;
     finished.clear();
     p.operation = RPN_OPERATOR_PARENT;
-    p.base = calc.base;
     pending.push_back(p);
     entered = false;
 }
@@ -368,7 +366,6 @@ static void pending_open(void)
 static void pending_close(void)
 {
     pending_t x = current_node();
-    if (!pending_parens()) return;
     finished = line_with(x.source) + ")";                   /* for an error */
     pending_run(&x, 1);
     if (calc.is_nan) return;
@@ -393,9 +390,9 @@ static void format_number(const char *number, char *out)
     if (calc.base == IDC_RADIO_DEC && !calc.is_nan && !strchr(tmp, '.'))
         strcat(tmp, ".");
 
-    sep   = calc.usesep && !calc.sci_in && !calc.sci_out && !calc.is_nan;
+    sep   = calc.usesep && !calc.is_nan && (calc_fixes || (!calc.sci_in && !calc.sci_out));     /* XP groups 1,234.e+5, too */
     group = (calc.base == IDC_RADIO_HEX || calc.base == IDC_RADIO_BIN) ? 4 : 3;
-    dot   = strchr(tmp, '.');
+    dot   = strchr(tmp, '.');       /* there is one before an exponent */
     if (!dot) dot = tmp + strlen(tmp);
 
     for (p = tmp; *p; p++) {
@@ -405,7 +402,7 @@ static void format_number(const char *number, char *out)
         }
         *out++ = *p;
         left = (int)(dot - p) - 1;      /* digits between this one and the point */
-        if (sep && p < dot && left > 0 && left % group == 0 && *p != '-')
+        if (sep && left > 0 && left % group == 0 && *p != '-')
             out += sprintf(out, "%s", calc.base == IDC_RADIO_DEC ? calc.sThousand : " ");
     }
     *out = '\0';
@@ -419,7 +416,7 @@ static std::string number_text(const char *number)
     char out[sizeof(lcd)];
     format_number(number, out);
     std::string text = out;
-    const size_t n = strlen(calc.sDecimal), dot = calc.base == IDC_RADIO_DEC && n ? text.find(calc.sDecimal) : std::string::npos;
+    const size_t n = strlen(calc.sDecimal), dot = text.find(calc.sDecimal);
     if (dot != std::string::npos && (dot + n == text.size() || text[dot + n] == 'e')) text.erase(dot, n);
     return text;
 }
@@ -433,8 +430,8 @@ static void update_parent_display(void)
 
 static int digit_value(char c) { return c >= 'A' ? c - 'A' + 10 : c - '0'; }
 
-/* Hex, Oct, Bin: whether the number typed so far stays within the chosen size with this digit added */
-static bool digit_fits(char digit)
+/* Hex, Oct, Bin: whether the number typed so far stays within the chosen size with one more digit */
+static bool digit_fits(void)
 {
     unsigned long long max = ~0ULL, base = 16, v = 0;
     const char *p;
@@ -445,7 +442,43 @@ static bool digit_fits(char digit)
     if (calc.base == IDC_RADIO_OCT)   base = 8;
     if (calc.base == IDC_RADIO_BIN)   base = 2;
     for (p = calc.buffer; p < calc.ptr; p++) v = v * base + digit_value(*p);
-    return (unsigned)digit_value(digit) < base && v <= max / base;
+    return v <= max / base;
+}
+
+/* The exponent is edited as text, as in XP: "1.5e+0", then the sign: "1.5e-0", then 3: "1.5e-3" */
+static void edit_exponent(char key)                         /* a digit, '-' for the other sign, '\b' for Back */
+{
+    char *const sign = strchr(calc.buffer, 'e') + 1, *const digits = sign + 1;
+    const size_t n = strlen(digits);
+
+    if (key == '-')
+        *sign = *sign == '-' ? '+' : '-';
+    else if (key != '\b') {
+        if (digits[0] == '0') digits[0] = key;
+        else if (n < 4)       strcpy(digits + n, std::string(1, key).c_str());
+    } else if (digits[0] == '0') {                          /* no exponent any more */
+        sign[-1] = '\0';
+        calc.sci_in = false;
+    } else if (n > 1)
+        digits[n - 1] = '\0';
+    else
+        strcpy(sign, "+0");
+    update_lcd_display();
+}
+
+/* A number that is being typed, and the 0 before it */
+static bool can_have_exponent(void)
+{
+    if (calc.sci_in || calc.is_nan || text_is_result) return false;
+    return calc.buffer != calc.ptr || (!op_pressed && finished.empty() && shows_zero());
+}
+
+/* As in XP, a mode or memory key ends the typing: the next digit begins another number */
+static void end_typing(void)
+{
+    if (!calc_fixes || calc.ptr == calc.buffer) return;
+    convert_text2number(&calc.code);
+    display_rpn_result(&calc.code);
 }
 
 static void build_operand(int idc)
@@ -469,8 +502,7 @@ static void build_operand(int idc)
         while (idc != key2code[i].idc) i++;
 
     n = calc.ptr - calc.buffer;
-    if (calc_fixes && calc.base != IDC_RADIO_DEC && idc != IDC_STATIC && idc != IDC_BUTTON_DOT
-        && !digit_fits(key2code[i].key)) return;
+    if (calc_fixes && calc.base != IDC_RADIO_DEC && !digit_fits()) return;
     if (idc == IDC_BUTTON_0 && n == 0) {
         strcpy(calc.buffer, "0");
         update_lcd_display();
@@ -484,24 +516,20 @@ static void build_operand(int idc)
         if (n >= SIZEOF(calc.buffer)-1)
             return;
         if (DEC_INPUT_LIMIT > 0 && !calc.sci_in) {
-            /* the engine would not keep more digits anyway */
-            const char *p = calc.buffer;
-            int digits = 0;
-            while (p < calc.ptr && (*p == '-' || *p == '0' || *p == '.')) p++;
+            /* as in XP: with the zeros after the point, but without the one before it */
+            const char *p = calc.buffer + (calc.buffer[0] == '-');
+            int digits = *p == '0' ? -1 : 0;
             for (; p < calc.ptr; p++) digits += *p != '.';
             if (digits >= DEC_INPUT_LIMIT && idc != IDC_BUTTON_DOT)
                 return;
         }
         if (calc.sci_in) {
+            if (calc_fixes && idc != IDC_STATIC) { edit_exponent(key2code[i].key); return; }
             if (idc != IDC_STATIC)
                 calc.esp = (calc.esp * 10 + (key2code[i].key-'0')) % LOCAL_EXP_SIZE;
-            if (calc.ptr == calc.buffer)
-                snprintf(calc.ptr, end - calc.ptr, "0.e%+d", calc.esp);
-            else {
-                if (!strchr(calc.buffer, '.'))
-                    *calc.ptr++ = '.';
-                snprintf(calc.ptr, end - calc.ptr, "e%+d", calc.esp);
-            }
+            if (!strchr(calc.buffer, '.'))
+                *calc.ptr++ = '.';
+            snprintf(calc.ptr, end - calc.ptr, "e%+d", calc.esp);
             update_lcd_display();
             return;
         }
@@ -522,10 +550,6 @@ static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int b
         return;
     }
     prepare_rpn_result_2(rpn, buffer, size, base);
-    if (calc_fixes && calc.is_nan) {                        /* too large for Hex, Oct, Bin */
-        rpn_zero(&calc.code);
-        snprintf(buffer, size, "%s", error_text);
-    }
 }
 
 static void set_rpn_result(calc_number_t *rpn)
@@ -605,22 +629,27 @@ static void cut_to_size(void)
     if (calc_fixes && calc.base != IDC_RADIO_DEC && !calc.is_nan) apply_int_mask(&calc.code);
 }
 
-/* Converts the memory to the current number base (the original does not do this) */
-static void memory_to_current_base(void)
+/* The memory as the current number base shows it (the original does not convert it). It stays as it is: 1.5 MS Hex MR Dec MR */
+static calc_number_t memory_number(void)
 {
-    if (!calc_fixes || calc.memory.base == calc.base) return;
-    num_change_base(&calc.memory.number, calc.memory.base, calc.base);
-    calc.memory.base = calc.base;
+    calc_number_t n = calc.memory.number;
+    if (calc_fixes) num_change_base(&n, calc.memory.base, calc.base);
+    return n;
 }
 
 static void run_mem_op(calc_number_t *c, unsigned int op)
 {
     calc_node_t cn;
-    memory_to_current_base();
     cn.number = *c;
     cn.base = calc.base;
+    if (calc_fixes && (cn.base == IDC_RADIO_DEC) != (calc.memory.base == IDC_RADIO_DEC)) {     /* with the fraction, as in XP: 1.5 MS Hex 1 M+ Dec MR is 2.5 */
+        num_change_base(&cn.number, cn.base, IDC_RADIO_DEC);
+        num_change_base(&calc.memory.number, calc.memory.base, IDC_RADIO_DEC);
+        cn.base = calc.memory.base = IDC_RADIO_DEC;
+    }
     run_operator(&calc.memory, &calc.memory, &cn, op);
-    calc.is_memory = true;
+    if (calc_fixes) calc.memory.base = cn.base;
+    calc.is_memory = !calc_fixes || !rpn_is_zero(&calc.memory.number);
 }
 static void run_mp(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_ADD); }
 static void run_mm(calc_number_t *c) { run_mem_op(c, RPN_OPERATOR_SUB); }
@@ -634,12 +663,10 @@ static void run_ms(calc_number_t *c)
 
 static void run_mw(calc_number_t *c)
 {
-    calc_number_t tmp;
-    memory_to_current_base();
-    rpn_copy(&tmp, &calc.memory.number);
+    calc_number_t tmp = memory_number();
     rpn_copy(&calc.memory.number, c);
     calc.memory.base = calc.base;
-    if (calc.is_memory)
+    if (calc.is_memory || calc_fixes)                       /* an empty memory is 0 */
         rpn_copy(c, &tmp);
     calc.is_memory = !rpn_is_zero(&calc.memory.number);
 }
@@ -652,7 +679,6 @@ static void run_canc(calc_number_t *c)
     flush_postfix();
     rpn_zero(c);
     calc.sci_out = false;
-    calc.sci_in  = false;
     flag_inv = flag_hyp = 0;
 }
 
@@ -765,7 +791,7 @@ void core_history_load(int n)
     if (n < 0 || n >= core_history_count()) return;
     if (calc.is_nan) core_command(IDC_BUTTON_CANC);
     rpn_copy(&calc.code, &history[n].number);
-    if (history[n].base != calc.base) num_change_base(&calc.code, history[n].base, calc.base);
+    num_change_base(&calc.code, history[n].base, calc.base);
     cut_to_size();
     number_loaded();
     display_rpn_result(&calc.code);
@@ -778,58 +804,151 @@ void core_stat_open(int open)
 }
 int core_stat_is_open(void) { return stat_open; }
 
-/* ---------- pasting and unit conversion ---------- */
+/* ---------- pasting ---------- */
+
+/* Without spaces and other marks between the digits, and with the ASCII signs */
+static std::string plain_text(const std::string &text)
+{
+    const std::string decimal = calc.sDecimal, group = calc.sThousand;
+    const struct { std::string from, to; } marks[] = {
+        { decimal, decimal == "," ? "," : "." }, { group, group == "," || group == "." ? group : "" },
+        { " ", "" }, { "\t", "" }, { "\r", "" }, { "\n", "" }, { "\v", "" }, { "\f", "" },
+        { "\xC2\xA0", "" }, { "\xE2\x80\xAF", "" }, { "\xE2\x80\x89", "" },                          /* no-break and thin spaces */
+        { "\xE2\x88\x92", "-" }, { "\xE2\x80\x93", "-" }, { "\xC3\x97", "*" }, { "\xC3\xB7", "/" },    /* minus, dash, times, divided by */
+        { ":e", "e" }, { ":E", "e" },
+    };
+    std::string plain;
+    for (size_t i = 0; i < text.size(); ) {
+        const auto *m = std::find_if(std::begin(marks), std::end(marks),
+                                     [&](const auto &m) { return !m.from.empty() && text.compare(i, m.from.size(), m.from) == 0; });
+        if (m == std::end(marks)) { plain += text[i++]; continue; }
+        plain += m->to;
+        i += m->from.size();
+    }
+    return plain;
+}
+
+static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+/* The place of the decimal separator, npos: there is none. The others only group the digits: 1,234.5  1.234,5  1,234,567;
+ * 1,234 is a thousand where the system writes it so */
+static size_t decimal_separator(const std::string &digits)
+{
+    const size_t last = digits.find_last_of(".,"), first = digits.find_first_of(".,");
+    if (last == std::string::npos) return last;
+    if (digits[first] != digits[last]) return last;
+    bool groups = first >= 1 && first <= 3 && digits[0] != '0' && (first != last || calc.sThousand == digits.substr(last, 1));
+    for (size_t i = first; groups && i < digits.size(); i += 4) groups = digits[i] == digits[last];
+    return groups && (digits.size() - first) % 4 == 0 ? std::string::npos : first;
+}
+
+/* A decimal number at *text, as it would be typed: "-1 234,5e-7" is "-1234.5e-7". Empty: there is none, else *text is moved */
+static std::string read_number(const char **text, bool may_have_sign)
+{
+    const char *p = *text;
+    const bool minus = may_have_sign && *p == '-';
+    std::string digits, whole, fraction, exponent;
+
+    if (may_have_sign && (*p == '-' || *p == '+')) p++;
+    while (is_digit(*p) || *p == '.' || *p == ',') digits += *p++;
+    if (digits.find_first_of("0123456789") == std::string::npos) return "";
+    const size_t point = decimal_separator(digits);
+    for (size_t i = 0; i < digits.size(); i++) if (is_digit(digits[i])) (i < point ? whole : fraction) += digits[i];
+    whole.erase(0, whole.find_first_not_of('0'));
+
+    if (*p && strchr("eExX", *p)) {                         /* X is the key of Exp */
+        const char *e = p + 1;
+        const char sign = *e == '-' ? '-' : '+';
+        if (*e == '-' || *e == '+') e++;
+        if (is_digit(*e)) {
+            while (*e == '0' && is_digit(e[1])) e++;
+            exponent = std::string("e") + sign;
+            while (is_digit(*e)) exponent += *e++;
+            p = e;
+        }
+    }
+    *text = p;
+    std::string number = whole.empty() ? "0" : whole;
+    if (point != std::string::npos) number += "." + fraction;
+    if (minus && number != "0") number.insert(0, "-");
+    return number + (point == std::string::npos && !exponent.empty() ? "." : "") + exponent;
+}
+
+/* As if this number was typed; but there may be more digits than one can type */
+static void type_number(const std::string &number)
+{
+    core_command(IDC_BUTTON_0);
+    if (calc.is_nan || number == "0" || number.size() >= sizeof(calc.buffer)) return;
+    strcpy(calc.buffer, number.c_str());
+    const size_t e = number.find('e'), mantissa = e == std::string::npos ? number.size() : e;
+    calc.ptr = calc.buffer + mantissa;
+    calc.sci_in = mantissa != number.size();
+    update_lcd_display();
+    size_t digits = 0;
+    for (size_t i = number.find_first_of("123456789"); i < mantissa; i++) digits += is_digit(number[i]);
+    if (digits > DEC_INPUT_LIMIT || number.size() - mantissa > 6) end_typing();
+}
+
+static bool is_operator(int idc)
+{
+    for (int code : operator_codes) if (code == idc) return idc != IDC_BUTTON_EQU && idc != IDC_BUTTON_PERCENT;
+    return idc == IDC_BUTTON_LEFTPAR;
+}
+
+/* Numbers, and between them what the keyboard would do: "2 + 3 =". Also the sequences of XP: ":m" is MS, "2:e5" is 2e5 */
+void core_paste(const char *text, int (*exists)(int, void *), void *ctx)
+{
+    static const struct { char ch; int idc; } special[] = {
+        { 'C', IDC_BUTTON_MC }, { 'M', IDC_BUTTON_MS }, { 'P', IDC_BUTTON_MP }, { 'Q', IDC_BUTTON_CANC }, { 'R', IDC_BUTTON_MR },
+    };
+    const std::string all = plain_text(text);
+    if (all.empty()) return;
+    core_command(IDC_BUTTON_CE);
+    bool operand = true;                                    /* a number is expected: "-" is its sign */
+    const std::clock_t start = std::clock();
+    for (const char *p = all.c_str(); *p; ) {
+        if (std::clock() - start > 3 * CLOCKS_PER_SEC) {    /* a log full of dates, 7/7/7/... thousands of times: this is no calculation */
+            calc.is_nan = true;
+            display_rpn_result(&calc.code);
+            core_command(IDC_BUTTON_EQU);                   /* forgets what is pending */
+            return;
+        }
+        const std::string number = calc.base == IDC_RADIO_DEC ? read_number(&p, operand) : "";
+        operand = false;
+        if (!number.empty()) { type_number(number); continue; }
+        const char ch = *p++;
+        auto upper = [](char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; };
+        int idc = 0;
+        if (ch == ':') {                                    /* "Total: 5" is 5 */
+            for (const auto &s : special) if (s.ch == upper(*p)) idc = s.idc;
+            if (idc) p++;
+        } else
+            idc = ch == '\\' ? (int)IDC_BUTTON_DAT : core_key((unsigned char)upper(ch), 0, 0, exists, ctx);
+        if (idc && core_press(idc)) operand = is_operator(idc);
+    }
+}
+
+/* ---------- unit conversion ---------- */
 
 static calc_number_t formula_arg;       /* exact value for $ */
 
-/* Runs one command of the string. Returns a pointer to the rest. */
+/* Runs one command of the formula. Returns a pointer to the rest. */
 static const char *sequence_step(const char *ptr)
 {
-    unsigned int x;
-    int ch = (unsigned char)*ptr++;
+    const char ch = *ptr++;
 
-    if (ch >= 'a' && ch <= 'z') ch += 'A' - 'a';
-    if (ch == '\\')
-        core_command(IDC_BUTTON_DAT);
-    else if (ch == ':') {
-        ch = *ptr;
-        if (ch != '\0') ptr++;
-        if (ch >= 'a' && ch <= 'z') ch += 'A' - 'a';
-        switch (ch) {
-        case 'C': core_command(IDC_BUTTON_MC); break;
-        case 'E': core_command(IDC_BUTTON_EXP); break;
-        case 'M': core_command(IDC_BUTTON_MS); break;
-        case 'P': core_command(IDC_BUTTON_MP); break;
-        case 'Q': core_command(IDC_BUTTON_CANC); break;
-        case 'R': core_command(IDC_BUTTON_MR); break;
-        }
-    } else if (ch == '$') {
+    if (ch == '$') {
         strcpy(calc.buffer, calc.source);
         calc.ptr = calc.buffer + strlen(calc.buffer);
         if (calc_fixes) {
             rpn_copy(&calc.code, &formula_arg);
-            shown = expr_t();
+            number_loaded();
             function_result = 1;
-            op_pressed = 0;
         }
-    } else {
-        for (x = 0; x < SIZEOF(key2code); x++) {
-            if (!(key2code[x].mask & BITMASK_IS_ASCII) || (key2code[x].mask & BITMASK_IS_CTRL))
-                continue;
-            if (key2code[x].key == ch) {
-                core_command(key2code[x].idc);
-                break;
-            }
-        }
+        return ptr;
     }
+    core_command(core_key(ch, 0, 0, [](int, void *) { return 1; }, NULL));
     return ptr;
-}
-
-void core_paste(const char *text)
-{
-    if (!text || !*text) return;
-    core_command(IDC_BUTTON_CE);
-    while (*text) text = sequence_step(text);
 }
 
 static void run_formula(const char *formula)
@@ -858,8 +977,7 @@ void core_convert(int category, int from, int to)
     }
     const std::string line = core_expression();
     run_formula(conv_table[category].items[from].formula_from);
-    if (!calc.is_nan)
-        run_formula(conv_table[category].items[to].formula_to);
+    run_formula(conv_table[category].items[to].formula_to);
     number_loaded();                    /* the formula does not matter */
     if (calc.is_nan) finished = line;
 }
@@ -873,7 +991,7 @@ static int get_modifiers(void)
 
 static void run_binary(int idc)
 {
-    unsigned int x;
+    unsigned int x = 0;
 
     if (calc.is_nan) return;
     if (flag_inv) {
@@ -886,8 +1004,7 @@ static void run_binary(int idc)
             return;
         }
     }
-    for (x = 0; x < SIZEOF(operator_codes); x++)
-        if (idc == operator_codes[x]) break;
+    while (idc != operator_codes[x]) x++;
 
     convert_text2number(&calc.code);
     if (calc_fixes) {
@@ -896,7 +1013,7 @@ static void run_binary(int idc)
         else                              pending_operator(x);
         cut_to_size();                                      /* FFFFF + Byte -: the first number stays as it is */
         display_rpn_result(&calc.code);
-        op_pressed = !calc.is_nan && x != RPN_OPERATOR_PERCENT && x != RPN_OPERATOR_EQUAL;
+        op_pressed = x != RPN_OPERATOR_PERCENT && x != RPN_OPERATOR_EQUAL;
         return;
     }
     if (calc.ptr == calc.buffer) {
@@ -992,7 +1109,9 @@ static void run_back(void)
 {
     if (calc.is_nan) return;
     if (calc_fixes && text_is_result) return;   /* as in XP: Back edits typed numbers only */
-    if (calc.sci_in) {
+    if (calc.sci_in && calc_fixes)
+        edit_exponent('\b');
+    else if (calc.sci_in) {
         if (calc.esp == 0) {
             char *e = strchr(calc.ptr, 'e');
             calc.sci_in = false;
@@ -1014,6 +1133,7 @@ static void run_back(void)
 
 static void run_sign(void)
 {
+    if (calc.sci_in && calc_fixes) { edit_exponent('-'); return; }
     if (calc.sci_in) {
         calc.esp = 0 - calc.esp;
         build_operand(IDC_STATIC);
@@ -1055,6 +1175,10 @@ static void core_command(int idc)
     const expr_t old_shown = shown;
     const std::string old_line = core_expression();
 
+    /* a key that does nothing leaves no trace: 5 + ) - 3 and 5 + Exp - 3 are 5 - 3; 0 has no sign */
+    if (calc_fixes && idc == IDC_BUTTON_RIGHTPAR && !pending_parens()) { end_typing(); return; }
+    if (calc_fixes && idc == IDC_BUTTON_EXP && !can_have_exponent()) return;
+    if (calc_fixes && idc == IDC_BUTTON_SIGN && (calc.ptr == calc.buffer || text_is_result) && shows_zero()) return;
     function_result = 0;
     strcpy(old_text, calc.buffer);
     switch (idc) {
@@ -1064,7 +1188,6 @@ static void core_command(int idc)
     case IDC_RADIO_DEG: case IDC_RADIO_RAD: case IDC_RADIO_GRAD:
     case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
     case IDC_BUTTON_MC: case IDC_BUTTON_MS: case IDC_BUTTON_MP:
-    case IDC_BUTTON_STA:
     /* run_binary and pending_open need to know */
     case IDC_BUTTON_LEFTPAR:
     case IDC_BUTTON_ADD: case IDC_BUTTON_SUB: case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD:
@@ -1078,8 +1201,8 @@ static void core_command(int idc)
     }
 
     switch (idc) {
-    case IDC_CHECK_INV: flag_inv = !flag_inv; break;
-    case IDC_CHECK_HYP: flag_hyp = !flag_hyp; break;
+    case IDC_CHECK_INV: flag_inv = !flag_inv; if (!calc.is_nan) end_typing(); break;
+    case IDC_CHECK_HYP: flag_hyp = !flag_hyp; if (!calc.is_nan) end_typing(); break;
 
     case IDC_BUTTON_CE: {
         calc_number_t tmp;
@@ -1087,7 +1210,7 @@ static void core_command(int idc)
         rpn_zero(&tmp);
         shown = expr_t();
         display_rpn_result(&tmp);
-        if (calc_fixes) calc.buffer[0] = '\0';              /* as if Back had deleted it */
+        if (calc_fixes) { calc.buffer[0] = '\0'; update_lcd_display(); }   /* as if Back had deleted it: 0. also with F-E */
         entered = !pending.empty();                         /* otherwise it is the same as C */
         break;
     }
@@ -1100,11 +1223,13 @@ static void core_command(int idc)
             mark_base();
             calc.base = idc;
             display_rpn_result(&calc.code);
-        }
+        } else
+            end_typing();
         break;
     case IDC_RADIO_DEG: case IDC_RADIO_RAD: case IDC_RADIO_GRAD:
         calc.degr = idc;
         if (!calc_fixes) calc.is_nan = false;           /* here too */
+        end_typing();
         break;
     case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
         calc.size = idc;
@@ -1112,6 +1237,7 @@ static void core_command(int idc)
         convert_text2number(&calc.code);
         apply_int_mask(&calc.code);
         display_rpn_result(&calc.code);
+        if (strcmp(old_text, calc.buffer)) looks_different();
         break;
 
     case IDC_BUTTON_0: case IDC_BUTTON_1: case IDC_BUTTON_2: case IDC_BUTTON_3:
@@ -1121,13 +1247,9 @@ static void core_command(int idc)
     case IDC_BUTTON_D: case IDC_BUTTON_E: case IDC_BUTTON_F:
         if (calc.is_nan) break;
         shown = expr_t();
-        /* 9 sqrt 5: a new number, not "35" as in the original */
-        if (calc_fixes && after_function) {
-            calc.ptr = calc.buffer;
-            calc.buffer[0] = '\0';
-        }
+        if (calc_fixes && after_function) calc.ptr = calc.buffer;       /* 9 sqrt 5: a new number, not "35" as in the original */
         build_operand(idc);
-        break;
+        return;                                             /* also after 9 sqrt 3: this 3 is not the result any more */
 
     case IDC_BUTTON_PERCENT: case IDC_BUTTON_ADD: case IDC_BUTTON_SUB:
     case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD:
@@ -1138,44 +1260,40 @@ static void core_command(int idc)
         break;
 
     case IDC_BUTTON_BACK: run_back(); break;
-    case IDC_BUTTON_SIGN: run_sign(); break;
+    case IDC_BUTTON_SIGN:
+        run_sign();
+        if (!strcmp(old_text, calc.buffer)) break;
+        looks_different();
+        if (!old_shown.text.empty()) shown.text = "negate(" + old_shown.text + ")";
+        break;
     case IDC_BUTTON_MC:
         rpn_zero(&calc.memory.number);
         calc.is_memory = false;
+        end_typing();
         break;
     case IDC_BUTTON_MR:
         if (calc_fixes && calc.is_nan) break;           /* only C or CE clears an error */
         if (calc.is_memory || calc_fixes) {             /* an empty memory is 0, as in XP */
             calc.is_nan = false;
-            memory_to_current_base();
-            rpn_copy(&calc.code, &calc.memory.number);
+            calc.code = memory_number();
             cut_to_size();
             shown = expr_t();
             display_rpn_result(&calc.code);
         }
         break;
     case IDC_BUTTON_EXP:
-        if (calc.sci_in || calc.is_nan || calc.buffer == calc.ptr) break;
-        if (calc_fixes && strchr(calc.buffer, 'e')) break;     /* already has an exponent: 1.5e+20 */
+        if (calc_fixes && calc.buffer == calc.ptr) calc.ptr = strcpy(calc.buffer, "0") + 1;
+        if (!calc_fixes && (calc.sci_in || calc.is_nan || calc.buffer == calc.ptr)) break;
         calc.sci_in = true;
         calc.esp = 0;
         build_operand(IDC_STATIC);
-        break;
-    case IDC_BUTTON_STA:
-        stat_open = 1;
+        looks_different();
         break;
     default:
         if (is_bit(idc)) flip_bit(idc - IDC_BIT_FIRST);
         else             run_function(idc);
         break;
     }
-    /* the number was edited: it is a new one, or the old one with another sign */
-    if (idc == IDC_BUTTON_BACK || idc == IDC_BUTTON_EXP || idc == IDC_BUTTON_SIGN
-        || idc == IDC_RADIO_QWORD || idc == IDC_RADIO_DWORD || idc == IDC_RADIO_WORD || idc == IDC_RADIO_BYTE)
-        if (strcmp(old_text, calc.buffer)) {
-            looks_different();
-            if (idc == IDC_BUTTON_SIGN && !old_shown.text.empty()) shown.text = "negate(" + old_shown.text + ")";
-        }
     if (calc.is_nan && calc_fixes) {                    /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
         if (finished.empty()) finished = old_line;
         pending_clear();
@@ -1253,13 +1371,12 @@ int core_key(int ch, int key, int ctrl, int (*exists)(int, void *), void *ctx)
         const key3code_t *k = &key2code[x];
         int hit;
         if (k->mask & BITMASK_IS_ASCII)
-            hit = (k->mask & BITMASK_IS_CTRL) ? (ctrl && ctrl - 'A' + 1 == k->key)
-                                              : (!ctrl && ch && ch == k->key);
+            hit = (k->mask & BITMASK_IS_CTRL ? ctrl - 'A' + 1 : ch) == k->key;
         else
-            hit = key && key == k->key;
+            hit = key == k->key;
         if (hit && exists(k->idc, ctx)) return k->idc;
     }
-    if (calc.layout == CALC_LAYOUT_SCIENTIFIC && key) {
+    if (calc.layout == CALC_LAYOUT_SCIENTIFIC) {
         const key2code_t *k = (calc.base == IDC_RADIO_DEC) ? key2code_base10 : key2code_base16;
         x = (calc.base == IDC_RADIO_DEC) ? SIZEOF(key2code_base10) : SIZEOF(key2code_base16);
         for (; x--; k++)
@@ -1277,9 +1394,9 @@ int  core_grouping(void)       { return calc.usesep; }
 void core_copy_text(char *dst, int size)
 {
     snprintf(dst, size, "%s", lcd);
-    /* drop the trailing separator if there is no fractional part */
-    if (!calc.is_nan && calc.base == IDC_RADIO_DEC && !strchr(calc.buffer, '.'))
-        dst[strlen(dst) - strlen(calc.sDecimal)] = '\0';
+    /* without the separator at the end: there is no fraction */
+    const size_t n = strlen(calc.sDecimal), all = strlen(dst);
+    if (all > n && !strcmp(dst + all - n, calc.sDecimal)) dst[all - n] = '\0';
 }
 
 void core_set_grouping(int on) { calc.usesep = !!on; update_lcd_display(); }
@@ -1293,16 +1410,8 @@ void core_set_locale(const char *decimal, const char *thousand)
 
 void core_set_error_text(const char *text)
 {
-    const int shown = calc.is_nan && !strcmp(calc.buffer, error_text);
-
     snprintf(error_text, sizeof(error_text), "%s", text);
-    if (shown) {
-        /* the language was switched while the display shows an error */
-        const int at_start = calc.ptr == calc.buffer;
-        snprintf(calc.buffer, sizeof(calc.buffer), "%s", text);
-        calc.ptr = at_start ? calc.buffer : calc.buffer + strlen(calc.buffer);
-        update_lcd_display();
-    }
+    if (calc.is_nan) display_rpn_result(&calc.code);        /* the language was switched while the display shows an error */
 }
 
 void core_set_layout(int layout)
@@ -1338,7 +1447,6 @@ void core_reset(void)
     calc = calc_t();
     memcpy(calc.sDecimal,  dec[0] ? dec : ".", dec[0] ? 8 : 2);
     memcpy(calc.sThousand, tho[0] ? tho : ",", tho[0] ? 8 : 2);
-    calc.memory.base = calc_fixes ? IDC_RADIO_DEC : 0;
     function_result = text_is_result = 0;
     rpn_zero(&formula_arg);
     start_rpn_engine();

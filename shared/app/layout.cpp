@@ -85,7 +85,7 @@ calc32::Control control(const Dialog &d, const Item &i, bool russian)
     case RADIO:  c.kind = Kind::Radio;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
     case CHECK:  c.kind = Kind::Check;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
     case GROUP:  c.kind = Kind::Frame;  c.rect.y += dy(4); c.rect.h -= dy(4); break;    // a GROUPBOX draws its frame below the top edge
-    case LTEXT:  c.rect.w = dx(140); break;
+    case LTEXT:  c.rect.w = dx(140); c.rect.y -= 2; c.rect.h += 4; break;               // room for the font of a desktop
     case CTEXT:  c.kind = Kind::Indicator; break;
     case RTEXT:  c.kind = Kind::Display; c.menu = displayMenu(russian); break;
     case COMBO:  c.kind = Kind::Combo;  c.rect.h = dy(13); break;                       // the .rc height includes the open list

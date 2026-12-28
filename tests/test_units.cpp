@@ -1,85 +1,126 @@
-// Every unit of the conversion mode against its definition, calculated here independently of conv_table.c.
+// Every unit of the conversion mode against its definition, calculated here independently of conv_table.c, under the name that
+// the user reads: "Centimeters/hour" was a hundredth of a metre per second.
 // A unit that is not listed here fails the test, so a new one cannot come without its definition.
 #include "catch_amalgamated.hpp"
 #include "conv_table.h"
 #include "keys.h"
+#include "layout.h"
 #include <cmath>
-#include <map>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+using calc32::resourceText;
 
 static const double PI = 3.14159265358979323846, YARD = 0.9144, FOOT = YARD / 3, INCH = FOOT / 12, POUND = 0.45359237,
     GRAVITY = 9.80665, US_GALLON = 231 * INCH * INCH * INCH * 1000, UK_GALLON = 4.54609, SHAKU = 10.0 / 33,
     TSUBO = 36 * SHAKU * SHAKU, SHO = 2401.0 / 1331, AU = 149597870700.0, BTU = 1055.05585262,
     BUSHEL = 2150.42 * INCH * INCH * INCH * 1000, WA = 2, FATHOM_HUNGARY = 1.8964838;
 
-// How many base units there are in one unit
-static const std::map<unsigned, double> units = {
-    // degrees
-    { IDS_ANGLE_DEGREES, 1 }, { IDS_ANGLE_ARCMINUTES, 1 / 60.0 }, { IDS_ANGLE_ARCSECONDS, 1 / 3600.0 },
-    { IDS_ANGLE_GRADIANS, 360 / 400.0 }, { IDS_ANGLE_RADIANS, 180 / PI },
-    // square metres
-    { IDS_AREA_SQUARE_METER, 1 }, { IDS_AREA_ARES, 10 * 10 }, { IDS_AREA_HECTARES, 100 * 100 },
-    { IDS_AREA_SQUARE_KILOMETERS, 1e3 * 1e3 }, { IDS_AREA_SQUARE_CENTIMETERS, 1e-2 * 1e-2 }, { IDS_AREA_SQUARE_MILLIMETERS, 1e-3 * 1e-3 },
-    { IDS_AREA_SQUARE_INCHES, INCH * INCH }, { IDS_AREA_SQUARE_FEET, FOOT * FOOT }, { IDS_AREA_SQUARE_YARD, YARD * YARD },
-    { IDS_AREA_SQUARE_FATHOMS, 4 * YARD * YARD }, { IDS_AREA_SQUARE_MILES, 1760 * YARD * 1760 * YARD },
-    { IDS_AREA_ACRES, 4840 * YARD * YARD }, { IDS_AREA_ACRES_US, 4840 * (36 / 39.37) * (36 / 39.37) },
-    { IDS_AREA_ACRES_SCOTS, 5000 },                         // as in ReactOS; the old acre was not the same everywhere
-    { IDS_AREA_SQUARE_FATHOMS_HUNGARY, FATHOM_HUNGARY * FATHOM_HUNGARY },
-    { IDS_AREA_SQUARE_SHAKU, SHAKU * SHAKU }, { IDS_AREA_TSUBO, TSUBO }, { IDS_AREA_PYEONG, TSUBO }, { IDS_AREA_SE, 30 * TSUBO },
-    { IDS_AREA_TAN, 300 * TSUBO }, { IDS_AREA_DANBO, 300 * TSUBO }, { IDS_AREA_CHOU, 3000 * TSUBO }, { IDS_AREA_JEONGBO, 3000 * TSUBO },
-    { IDS_AREA_MU, 10000 / 15.0 }, { IDS_AREA_SQUARE_VA, WA * WA }, { IDS_AREA_RAI, 400 * WA * WA },
-    // joules
-    { IDS_ENERGY_JOULES, 1 }, { IDS_ENERGY_KILOJOULES, 1000 }, { IDS_ENERGY_KILOWATT_HOURS, 1000.0 * 3600 }, { IDS_ENERGY_ERGS, 1e-7 },
-    { IDS_ENERGY_EVS, 1.602176634e-19 }, { IDS_ENERGY_FOOT_POUNDS, FOOT * POUND * GRAVITY }, { IDS_ENERGY_BTUS, BTU },
-    { IDS_ENERGY_15_C_CALORIES, 4.1855 }, { IDS_ENERGY_IT_CALORIES, 4.1868 }, { IDS_ENERGY_IT_KILOCALORIES, 4186.8 },
-    { IDS_ENERGY_TH_CALORIES, 4.184 }, { IDS_ENERGY_NUTRITION_CALORIES, 4184 },
-    // metres
-    { IDS_LENGTH_METERS, 1 }, { IDS_LENGTH_KILOMETERS, 1e3 }, { IDS_LENGTH_CENTIMETERS, 1e-2 }, { IDS_LENGTH_MILLIMETERS, 1e-3 },
-    { IDS_LENGTH_MICRONS, 1e-6 }, { IDS_LENGTH_ANGSTROMS, 1e-10 }, { IDS_LENGTH_ASTRONOMICAL_UNITS, AU },
-    { IDS_LENGTH_PARSECS, AU * 648000 / PI }, { IDS_LENGTH_LIGHT_YEARS, 299792458.0 * 86400 * 365.25 }, { IDS_LENGTH_NAUTICAL_MILES, 1852 },
-    { IDS_LENGTH_INCHES, INCH }, { IDS_LENGTH_FEET, FOOT }, { IDS_LENGTH_YARDS, YARD }, { IDS_LENGTH_MILES, 1760 * YARD },
-    { IDS_LENGTH_FATHOMS, 2 * YARD }, { IDS_LENGTH_RODS, 5.5 * YARD }, { IDS_LENGTH_CHAINS_UK, 22 * YARD }, { IDS_LENGTH_LINKS_UK, 0.22 * YARD },
-    { IDS_LENGTH_FURLONGS, 220 * YARD }, { IDS_LENGTH_HANDS, 4 * INCH }, { IDS_LENGTH_SPAN, 9 * INCH }, { IDS_LENGTH_PICAS, INCH / 6 },
-    { IDS_LENGTH_BARLEYCORNS, INCH / 3 }, { IDS_LENGTH_FATHOMS_HUNGARY, FATHOM_HUNGARY },
-    { IDS_LENGTH_CHI, 1 / 3.0 }, { IDS_LENGTH_CUN, 1 / 30.0 }, { IDS_LENGTH_ZHANG, 10 / 3.0 },
-    { IDS_LENGTH_SUN, SHAKU / 10 }, { IDS_LENGTH_SHAKU, SHAKU }, { IDS_LENGTH_KEN, 6 * SHAKU }, { IDS_LENGTH_CHOU, 360 * SHAKU },
-    { IDS_LENGTH_RI_JAPAN, 36 * 360 * SHAKU }, { IDS_LENGTH_RI_KOREA, 1296 * SHAKU },
-    { IDS_LENGTH_VA, WA }, { IDS_LENGTH_SAWK, WA / 4 }, { IDS_LENGTH_KEUB, WA / 8 }, { IDS_LENGTH_NIEU, WA / 96 }, { IDS_LENGTH_KABIET, WA / 384 },
-    { IDS_LENGTH_HUNH, WA / 768 }, { IDS_LENGTH_SEN, 20 * WA }, { IDS_LENGTH_YOTE, 8000 * WA },
-    // watts
-    { IDS_POWER_WATTS, 1 }, { IDS_POWER_KILOWATTS, 1e3 }, { IDS_POWER_MEGAWATTS, 1e6 }, { IDS_POWER_BTUS_PER_MINUTE, BTU / 60 },
-    { IDS_POWER_FPS_PER_MINUTE, FOOT * POUND * GRAVITY / 60 }, { IDS_POWER_HORSEPOWER, 550 * FOOT * POUND * GRAVITY },
-    // pascals
-    { IDS_PRESSURE_PASCALS, 1 }, { IDS_PRESSURE_HECTOPASCALS, 100 }, { IDS_PRESSURE_KILOPASCALS, 1000 }, { IDS_PRESSURE_BARS, 1e5 },
-    { IDS_PRESSURE_ATMOSPHERES, 101325 }, { IDS_PRESSURE_MM_OF_MERCURY, 13.5951 * GRAVITY }, { IDS_PRESSURE_PSI, POUND * GRAVITY / INCH / INCH },
-    // seconds
-    { IDS_TIME_SECONDS, 1 }, { IDS_TIME_MINUTES, 60 }, { IDS_TIME_HOURS, 3600 }, { IDS_TIME_DAYS, 86400 }, { IDS_TIME_WEEKS, 7 * 86400 },
-    { IDS_TIME_YEARS, 365.2425 * 86400 }, { IDS_TIME_MILLISECONDS, 1e-3 }, { IDS_TIME_MICROSECONDS, 1e-6 }, { IDS_TIME_NANOSECONDS, 1e-9 },
-    // metres per second
-    { IDS_VELOCITY_METERS_SECOND, 1 }, { IDS_VELOCITY_CMS_SECOND, 0.01 }, { IDS_VELOCITY_KILOMETERS_HOUR, 1 / 3.6 },
-    { IDS_VELOCITY_FEET_SECOND, FOOT }, { IDS_VELOCITY_FEET_HOUR, FOOT / 3600 }, { IDS_VELOCITY_MILES_HOUR, 1760 * YARD / 3600 },
-    { IDS_VELOCITY_KNOTS, 1852 / 3600.0 }, { IDS_VELOCITY_MACH, 340.3 },             // at 15 degrees Celsius
-    // litres
-    { IDS_VOLUME_LITERS, 1 }, { IDS_VOLUME_MILLILITERS, 1e-3 }, { IDS_VOLUME_CUBIC_CENTIMETERS, 1e-3 }, { IDS_VOLUME_CUBIC_METERS, 1e3 },
-    { IDS_VOLUME_CUBIC_INCHES, INCH * INCH * INCH * 1e3 }, { IDS_VOLUME_CUBIC_FEET, FOOT * FOOT * FOOT * 1e3 },
-    { IDS_VOLUME_CUBIC_YARDS, YARD * YARD * YARD * 1e3 },
-    { IDS_VOLUME_GALLONS_UK, UK_GALLON }, { IDS_VOLUME_QUARTS_UK, UK_GALLON / 4 }, { IDS_VOLUME_PINTS_UK, UK_GALLON / 8 },
-    { IDS_VOLUME_FLUID_OUNCES_UK, UK_GALLON / 160 }, { IDS_VOLUME_BUSHELS_UK, 8 * UK_GALLON }, { IDS_VOLUME_BARRELS_UK, 36 * UK_GALLON },
-    { IDS_VOLUME_GALLONS_LIQUID_US, US_GALLON }, { IDS_VOLUME_QUARTS_LIQUID_US, US_GALLON / 4 }, { IDS_VOLUME_PINTS_LIQUID_US, US_GALLON / 8 },
-    { IDS_VOLUME_FLUID_OUNCES_US, US_GALLON / 128 }, { IDS_VOLUME_BARRELS_OIL, 42 * US_GALLON },
-    { IDS_VOLUME_BUSHELS_US, BUSHEL }, { IDS_VOLUME_GALLONS_DRY_US, BUSHEL / 8 }, { IDS_VOLUME_QUARTS_DRY_US, BUSHEL / 32 },
-    { IDS_VOLUME_PINTS_DRY_US, BUSHEL / 64 }, { IDS_VOLUME_GOU, SHO / 10 }, { IDS_VOLUME_TO, 10 * SHO },
-    { IDS_VOLUME_TANANLOUNG, 1 }, { IDS_VOLUME_TANG, 20 }, { IDS_VOLUME_BUN, 1000 }, { IDS_VOLUME_KWIAN, 2000 },
-    // grams
-    { IDS_WEIGHT_GRAMS, 1 }, { IDS_WEIGHT_KILOGRAMS, 1e3 }, { IDS_WEIGHT_TONNES, 1e6 }, { IDS_WEIGHT_QUINTAL_METRIC, 1e5 }, { IDS_WEIGHT_CARATS, 0.2 },
-    { IDS_WEIGHT_POUNDS, POUND * 1e3 }, { IDS_WEIGHT_OUNCES_AVOIRDUPOIS, POUND * 1e3 / 16 }, { IDS_WEIGHT_OUNCES_TROY, 480 * 0.06479891 },
-    { IDS_WEIGHT_STONES, 14 * POUND * 1e3 }, { IDS_WEIGHT_TONS_UK, 2240 * POUND * 1e3 }, { IDS_WEIGHT_TONS_US, 2000 * POUND * 1e3 },
-    { IDS_WEIGHT_MONME, 3.75 }, { IDS_WEIGHT_KIN, 160 * 3.75 }, { IDS_WEIGHT_KAN, 1000 * 3.75 }, { IDS_WEIGHT_BAHT, 15 },
+// The names in both languages, and how many base units there are in one unit; 0: they are not proportional, see below
+struct Unit { const char *english, *russian; double size; };
+struct Category { const char *english, *russian; std::vector<Unit> units; };
+static const std::vector<Category> categories = {
+    { "Angle", "Угол", {                        // degrees
+        { "Degrees", "градус", 1 }, { "Minute of arc", "угловая минута", 1 / 60.0 }, { "Second of arc", "угловая секунда", 1 / 3600.0 },
+        { "Gradians", "град", 360 / 400.0 }, { "Radians", "радиан", 180 / PI },
+    } },
+    { "Area", "Площадь", {                      // square metres
+        { "Square meter", "квадратный метр", 1 }, { "Ares", "ар", 10 * 10 }, { "Hectares", "гектар", 100 * 100 },
+        { "Square kilometers", "квадратный километр", 1e3 * 1e3 }, { "Square centimeters", "квадратный сантиметр", 1e-2 * 1e-2 },
+        { "Square millimeters", "квадратный миллиметр", 1e-3 * 1e-3 }, { "Square inches", "квадратный дюйм", INCH * INCH },
+        { "Square feet", "квадратный фут", FOOT * FOOT }, { "Square yard", "квадратный ярд", YARD * YARD },
+        { "Square fathoms", "квадратный фатом", 4 * YARD * YARD }, { "Square miles", "квадратная миля", 1760 * YARD * 1760 * YARD },
+        { "Acres", "акр", 4840 * YARD * YARD }, { "Acres (US)", "акр (США)", 4840 * (36 / 39.37) * (36 / 39.37) },
+        { "Acres (Scots)", "акр (шотландский)", 5000 },     // as in ReactOS; the old acre was not the same everywhere
+        { "Square fathoms (Hungary)", "квадратный фатом (венгерский)", FATHOM_HUNGARY * FATHOM_HUNGARY },
+        { "Square shaku", "квадратный сяку", SHAKU * SHAKU }, { "Tsubo", "цубо", TSUBO }, { "Pyeong", "пхён", TSUBO }, { "Se", "сэ", 30 * TSUBO },
+        { "Tan", "тан", 300 * TSUBO }, { "Danbo", "танбо", 300 * TSUBO }, { "Chou", "тё", 3000 * TSUBO }, { "Jeongbo", "чонбо", 3000 * TSUBO },
+        { "Mu", "му", 10000 / 15.0 }, { "Square va", "квадратная ва", WA * WA }, { "Rai", "рай", 400 * WA * WA },
+    } },
+    { "Energy", "Энергия", {                    // joules
+        { "Joules", "джоуль", 1 }, { "Kilojoules", "килоджоуль", 1000 }, { "Kilowatt hours", "киловатт-час", 1000.0 * 3600 },
+        { "Ergs", "эрг", 1e-7 }, { "Electron-Volts", "электронвольт", 1.602176634e-19 }, { "Foot-Pounds", "футофунт", FOOT * POUND * GRAVITY },
+        { "British Thermal Units", "британская тепловая единица", BTU }, { "15 °C calories", "калория пятнадцатиградусная", 4.1855 },
+        { "International Table calories", "калория международная", 4.1868 },
+        { "International Table kilocalories", "килокалория международная", 4186.8 }, { "Thermochemical calorie", "калория термохимическая", 4.184 },
+        { "Nutrition calories", "калория пищевая", 4184 },
+    } },
+    { "Lengths", "Длина", {                     // metres
+        { "Meters", "метр", 1 }, { "Kilometers", "километр", 1e3 }, { "Centimeters", "сантиметр", 1e-2 }, { "Millimeters", "миллиметр", 1e-3 },
+        { "Microns", "микрометр", 1e-6 }, { "Ångströms", "ангстрем", 1e-10 }, { "Astronomical units", "астрономическая единица", AU },
+        { "Parsecs", "парсек", AU * 648000 / PI }, { "Light years", "световой год", 299792458.0 * 86400 * 365.25 },
+        { "Nautical miles", "морская миля", 1852 }, { "Inches", "дюйм", INCH }, { "Feet", "фут", FOOT }, { "Yards", "ярд", YARD },
+        { "Miles", "миля", 1760 * YARD }, { "Fathoms", "фатом", 2 * YARD }, { "Rods", "род", 5.5 * YARD },
+        { "Chains (UK)", "чейн (британский)", 22 * YARD }, { "Links (UK)", "линк (британский)", 0.22 * YARD },
+        { "Furlongs", "фарлонг", 220 * YARD }, { "Hands", "ладонь", 4 * INCH }, { "Span", "спан", 9 * INCH }, { "Picas", "пика", INCH / 6 },
+        { "Barleycorns", "барлейкорн", INCH / 3 }, { "Fathoms (Hungary)", "фатом (венгерский)", FATHOM_HUNGARY }, { "Chi", "чи", 1 / 3.0 },
+        { "Cun", "цунь", 1 / 30.0 }, { "Zhang", "чжан", 10 / 3.0 }, { "Sun", "сун", SHAKU / 10 }, { "Shaku", "сяку", SHAKU },
+        { "Ken", "кэн", 6 * SHAKU }, { "Chou", "тё", 360 * SHAKU }, { "Ri (Japan)", "ри (японская)", 36 * 360 * SHAKU },
+        { "Ri (Korea)", "ри (корейская)", 1296 * SHAKU }, { "Va", "ва", WA }, { "Sawk", "соук", WA / 4 }, { "Keub", "кеуб", WA / 8 },
+        { "Nieu", "ньё", WA / 96 }, { "Kabiet", "кабьет", WA / 384 }, { "Hunh", "ханх", WA / 768 }, { "Sen", "сен", 20 * WA },
+        { "Yote", "йоут", 8000 * WA },
+    } },
+    { "Power", "Мощность", {                    // watts
+        { "Watts", "ватт", 1 }, { "Kilowatts", "киловатт", 1e3 }, { "Megawatts", "мегаватт", 1e6 },
+        { "British Thermal Units per minute", "британская тепловая единица в минуту", BTU / 60 },
+        { "Foot-Pounds per minute", "футофунт в минуту", FOOT * POUND * GRAVITY / 60 },
+        { "Horsepower", "лошадиная сила (британская)", 550 * FOOT * POUND * GRAVITY },
+    } },
+    { "Pressure", "Давление", {                 // pascals
+        { "Pascals", "паскаль", 1 }, { "Hectopascals", "гектопаскаль", 100 }, { "Kilopascals", "килопаскаль", 1000 }, { "Bars", "бар", 1e5 },
+        { "Atmospheres", "атмосфера (физическая)", 101325 }, { "Millimeters of mercury", "миллиметр ртутного столба", 13.5951 * GRAVITY },
+        { "Pounds-force per square inch", "фунт на квадратный дюйм", POUND * GRAVITY / INCH / INCH },
+    } },
+    { "Time", "Время", {                        // seconds
+        { "Seconds", "секунда", 1 }, { "Minutes", "минута", 60 }, { "Hours", "час", 3600 }, { "Days", "день", 86400 },
+        { "Weeks", "неделя", 7 * 86400 }, { "Years", "год", 365.2425 * 86400 }, { "Milliseconds", "миллисекунда", 1e-3 },
+        { "Microseconds", "микросекунда", 1e-6 }, { "Nanoseconds", "наносекунда", 1e-9 },
+    } },
+    { "Velocity", "Скорость", {                 // metres per second
+        { "Meters/second", "метр в секунду", 1 }, { "Centimeters/second", "сантиметр в секунду", 0.01 },
+        { "Kilometers/hour", "километр в час", 1 / 3.6 }, { "Feet/second", "фут в секунду", FOOT }, { "Feet/hour", "фут в час", FOOT / 3600 },
+        { "Miles/hour", "миля в час", 1760 * YARD / 3600 }, { "Knots", "узел", 1852 / 3600.0 },
+        { "Mach", "мах", 340.3 },                           // at 15 degrees Celsius
+    } },
+    { "Volume", "Объем", {                      // litres
+        { "Liters", "литр", 1 }, { "Milliliters", "миллилитр", 1e-3 }, { "Cubic centimeters", "кубический сантиметр", 1e-3 },
+        { "Cubic meters", "кубический метр", 1e3 }, { "Cubic inches", "кубический дюйм", INCH * INCH * INCH * 1e3 },
+        { "Cubic feet", "кубический фут", FOOT * FOOT * FOOT * 1e3 }, { "Cubic yards", "кубический ярд", YARD * YARD * YARD * 1e3 },
+        { "Gallons (UK)", "галлон (британский)", UK_GALLON }, { "Quarts (UK)", "кварта (британская)", UK_GALLON / 4 },
+        { "Pints (UK)", "пинта (британская)", UK_GALLON / 8 }, { "Fluid ounces (UK)", "жидкая унция (британская)", UK_GALLON / 160 },
+        { "Bushels (UK)", "бушель (британский)", 8 * UK_GALLON }, { "Barrels (UK)", "баррель (британский)", 36 * UK_GALLON },
+        { "Gallons, liquid (US)", "галлон (для жидкостей, США)", US_GALLON },
+        { "Quarts, liquid (US)", "кварта (для жидкостей, США)", US_GALLON / 4 },
+        { "Pints, liquid (US)", "пинта (для жидкостей, США)", US_GALLON / 8 }, { "Fluid ounces (US)", "жидкая унция (США)", US_GALLON / 128 },
+        { "Barrels oil", "баррель нефтяной", 42 * US_GALLON }, { "Bushels (US)", "бушель (США)", BUSHEL },
+        { "Gallons, dry (US)", "галлон (для сухих веществ, США)", BUSHEL / 8 },
+        { "Quarts, dry (US)", "кварта (для сухих веществ, США)", BUSHEL / 32 },
+        { "Pints, dry (US)", "пинта (для сухих веществ, США)", BUSHEL / 64 }, { "Gou", "го", SHO / 10 }, { "To", "то", 10 * SHO },
+        { "Tananloung", "тананлунг", 1 }, { "Tang", "тан", 20 }, { "Bun", "бун", 1000 }, { "Kwian", "квиан", 2000 },
+    } },
+    { "Weights", "Вес", {                       // grams
+        { "Grams", "грамм", 1 }, { "Kilograms", "килограмм", 1e3 }, { "Tonnes", "тонна", 1e6 },
+        { "Quintal (metric)", "квинтал (метрический)", 1e5 }, { "Carats", "карат", 0.2 }, { "Pounds", "фунт", POUND * 1e3 },
+        { "Ounces, avoirdupois", "унция (торговая)", POUND * 1e3 / 16 }, { "Ounces, troy", "унция (тройская)", 480 * 0.06479891 },
+        { "Stones", "стоун", 14 * POUND * 1e3 }, { "Tons (UK)", "тонна (британская)", 2240 * POUND * 1e3 },
+        { "Tons (US)", "тонна (США)", 2000 * POUND * 1e3 }, { "Monme", "моммэ", 3.75 }, { "Kin", "кин", 160 * 3.75 }, { "Kan", "кан", 1000 * 3.75 },
+        { "Baht", "бат", 15 },
+    } },
+    { "Temperature", "Температура", {
+        { "Celsius", "градус (по шкале Цельсия)", 0 }, { "Fahrenheit", "градус (по шкале Фаренгейта)", 0 },
+        { "Kelvin", "градус (по шкале Кельвина)", 0 }, { "Rankine", "градус (по шкале Ранкина)", 0 },
+    } },
+    { "Consumption (engines)", "Расход топлива (двигатели)", {
+        { "Kilometer/liter", "километр/литр", 0 }, { "Liters/100 kilometers", "литров/100 километров", 0 },
+        { "Miles/gallon (UK)", "миль/галлон (британский)", 0 }, { "Miles/gallon (US)", "миль/галлон (США)", 0 },
+    } },
 };
 
 static std::string convert(const std::string &number, int category, int from, int to)
 {
     core_reset();
-    core_paste(number.c_str() + (number[0] == '-'));
+    paste(number.c_str() + (number[0] == '-'));
     if (number[0] == '-') core_press(IDC_BUTTON_SIGN);
     core_convert(category, from, to);
     return core_display();
@@ -100,24 +141,56 @@ static int count(int category)
     return n;
 }
 
-static bool simple(unsigned category) { return category != IDS_CONV_TEMPERATURE && category != IDS_CONV_CONSUMPTION; }
+static std::string name(int category, int n, bool russian = false) { return resourceText(int(conv_table[category].items[n].unit), russian); }
+static std::string title(int category, bool russian = false) { return resourceText(int(conv_table[category].category), russian); }
+
+static const Category &definitions(int category)
+{
+    for (const Category &c : categories) if (title(category) == c.english) return c;
+    throw std::runtime_error("no category " + title(category));
+}
+
+static const Unit &definition(int category, int n)
+{
+    for (const Unit &u : definitions(category).units) if (name(category, n) == u.english) return u;
+    throw std::runtime_error("no definition of " + name(category, n));
+}
+
+static int find(int category, const std::string &unit)
+{
+    for (int n = 0; n < count(category); n++) if (name(category, n) == unit) return n;
+    throw std::runtime_error("no unit " + unit);
+}
+
+TEST_CASE("the names of the units")
+{
+    CHECK(conv_table_len == categories.size());
+    for (int c = 0; c < int(conv_table_len); c++) {
+        CHECK(title(c, true) == definitions(c).russian);
+        std::set<std::string> english, russian;
+        for (int n = 0; n < count(c); n++) {
+            CHECK(name(c, n, true) == definition(c, n).russian);
+            english.insert(name(c, n));
+            russian.insert(name(c, n, true));
+        }
+        CAPTURE(title(c));
+        CHECK(english.size() == definitions(c).units.size());                   // all are there, and no two have the same name
+        CHECK(russian.size() == english.size());
+        CHECK(int(english.size()) == count(c));
+    }
+}
 
 TEST_CASE("every unit has the right size")
 {
     prepare();
-    size_t checked = 0;
-    for (int c = 0; c < int(conv_table_len); c++) {
-        if (!simple(conv_table[c].category)) continue;
+    for (int c = 0; c < int(conv_table_len); c++)
         for (int from = 0; from < count(c); from++) for (int to = 0; to < count(c); to++) {
-            const unsigned a = conv_table[c].items[from].unit, b = conv_table[c].items[to].unit;
-            CAPTURE(conv_table[c].category, a, b);
-            REQUIRE(units.count(a) == 1);
-            const double expected = 7 * units.at(a) / units.at(b), got = value(convert("7", c, from, to));
+            const Unit &a = definition(c, from), &b = definition(c, to);
+            if (a.size == 0) continue;
+            CAPTURE(a.english, b.english);
+            const double expected = 7 * a.size / b.size, got = value(convert("7", c, from, to));
             CHECK(std::fabs(got / expected - 1) < 1e-14);
         }
-        checked += size_t(count(c));
-    }
-    CHECK(checked == units.size());                         // nothing disappeared either
 }
 
 TEST_CASE("there and back again")
@@ -125,44 +198,36 @@ TEST_CASE("there and back again")
     prepare();
     for (int c = 0; c < int(conv_table_len); c++)
         for (int from = 0; from < count(c); from++) for (int to = 0; to < count(c); to++) {
-            CAPTURE(conv_table[c].items[from].unit, conv_table[c].items[to].unit);
+            CAPTURE(name(c, from), name(c, to));
             convert("7", c, from, to);
             core_convert(c, to, from);
             CHECK(std::string(core_display()) == "7.");
         }
 }
 
-static int find(unsigned category, unsigned unit, int *index)
-{
-    for (int c = 0; c < int(conv_table_len); c++)
-        for (int i = 0; conv_table[c].category == category && i < count(c); i++)
-            if (conv_table[c].items[i].unit == unit) { *index = i; return c; }
-    FAIL("no unit " << unit);
-    return 0;
-}
-
 TEST_CASE("temperature and fuel consumption")
 {
     prepare();
-    static const struct { unsigned category; const char *number; unsigned from, to; double expected; } known[] = {
-        { IDS_CONV_TEMPERATURE, "100",  IDS_TEMPERATURE_CELSIUS,    IDS_TEMPERATURE_FAHRENHEIT, 212 },
-        { IDS_CONV_TEMPERATURE, "-40",  IDS_TEMPERATURE_CELSIUS,    IDS_TEMPERATURE_FAHRENHEIT, -40 },
-        { IDS_CONV_TEMPERATURE, "32",   IDS_TEMPERATURE_FAHRENHEIT, IDS_TEMPERATURE_CELSIUS,    0 },
-        { IDS_CONV_TEMPERATURE, "0",    IDS_TEMPERATURE_CELSIUS,    IDS_TEMPERATURE_KELVIN,     273.15 },
-        { IDS_CONV_TEMPERATURE, "0",    IDS_TEMPERATURE_CELSIUS,    IDS_TEMPERATURE_RANKINE,    491.67 },
-        { IDS_CONV_TEMPERATURE, "0",    IDS_TEMPERATURE_KELVIN,     IDS_TEMPERATURE_FAHRENHEIT, -459.67 },
-        { IDS_CONV_CONSUMPTION, "5",    IDS_CONSUMPTION_L_PER_100_KM, IDS_CONSUMPTION_KM_PER_L, 20 },
-        { IDS_CONV_CONSUMPTION, "20",   IDS_CONSUMPTION_KM_PER_L, IDS_CONSUMPTION_L_PER_100_KM, 5 },
-        { IDS_CONV_CONSUMPTION, "30",   IDS_CONSUMPTION_MILES_GALLON_US, IDS_CONSUMPTION_KM_PER_L, 30 * 1.609344 / US_GALLON },
-        { IDS_CONV_CONSUMPTION, "30",   IDS_CONSUMPTION_MILES_GALLON_UK, IDS_CONSUMPTION_L_PER_100_KM, 100 * UK_GALLON / 30 / 1.609344 },
+    static const struct { const char *category, *number, *from, *to; double expected; } known[] = {
+        { "Temperature", "100", "Celsius",    "Fahrenheit", 212 },
+        { "Temperature", "-40", "Celsius",    "Fahrenheit", -40 },
+        { "Temperature", "32",  "Fahrenheit", "Celsius",    0 },
+        { "Temperature", "0",   "Celsius",    "Kelvin",     273.15 },
+        { "Temperature", "0",   "Celsius",    "Rankine",    491.67 },
+        { "Temperature", "0",   "Kelvin",     "Fahrenheit", -459.67 },
+        { "Consumption (engines)", "5",  "Liters/100 kilometers", "Kilometer/liter",       20 },
+        { "Consumption (engines)", "20", "Kilometer/liter",       "Liters/100 kilometers", 5 },
+        { "Consumption (engines)", "30", "Miles/gallon (US)",     "Kilometer/liter",       30 * 1.609344 / US_GALLON },
+        { "Consumption (engines)", "30", "Miles/gallon (UK)",     "Liters/100 kilometers", 100 * UK_GALLON / 30 / 1.609344 },
     };
-    for (const auto &k : known) {
-        int from = 0, to = 0;
-        const int c = find(k.category, k.from, &from);
-        find(k.category, k.to, &to);
+    int checked = 0;
+    for (const auto &k : known) for (int c = 0; c < int(conv_table_len); c++) {
+        if (title(c) != k.category) continue;
         CAPTURE(k.number, k.from, k.to);
-        CHECK(std::fabs(value(convert(k.number, c, from, to)) - k.expected) < 1e-12);
+        CHECK(std::fabs(value(convert(k.number, c, find(c, k.from), find(c, k.to))) - k.expected) < 1e-12);
+        checked++;
     }
+    CHECK(checked == 10);
 }
 
 // Rates change and the calculator does not go to the internet for them

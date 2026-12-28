@@ -7,6 +7,28 @@
 #include "themes.h"
 #include <QtTest>
 #include <QtWidgets>
+#include <random>
+
+// Passes everything on to the window and remembers what it must show. Without the modal boxes: they have their own tests
+struct Recorder : calc32::Window {
+    MainWindow &w;
+    calc32::State state;
+    explicit Recorder(MainWindow &window) : w(window) {}
+    void setEvents(calc32::Events *events) override { w.setEvents(events); }
+    void setTheme(const calc32::Theme &theme) override { w.setTheme(theme); }
+    void buildForm(calc32::Form form, const calc32::Page &page) override { w.buildForm(form, page); }
+    void closeStatistics() override { w.closeStatistics(); }
+    void activateForm(calc32::Form form) override { w.activateForm(form); }
+    void focusKeys() override { w.focusKeys(); }
+    void buildMenu(const std::vector<calc32::Menu> &menu) override { w.buildMenu(menu); }
+    void showState(const calc32::State &s) override { state = s; w.showState(s); }
+    void flashButton(int id) override { w.flashButton(id); }
+    void showAbout(const std::string &, const std::string &, const std::string &) override {}
+    bool ask(const std::string &, const std::string &, const std::string &, const std::string &) override { return false; }
+    void restart() override {}
+    std::string selectedText() const override { return w.selectedText(); }
+    int selectedRow() const override { return w.selectedRow(); }
+};
 
 class TestUi : public QObject
 {
@@ -42,11 +64,13 @@ class TestUi : public QObject
         app->start();
         w->show();
     }
+    QTemporaryDir home;                                         // for the settings
+
 private slots:
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("calc32-test"));
-        QStandardPaths::setTestModeEnabled(true);
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, home.path());         // the same test can run several times at once
         QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
     }
     void cleanupTestCase() { close(); }
@@ -69,8 +93,232 @@ private slots:
         QTest::keyClicks(w, QStringLiteral("99"));
         QTest::keyClick(w, Qt::Key_Backspace); QCOMPARE(lcd(), QStringLiteral("9,"));
         QTest::keyClicks(w, QStringLiteral("@")); QCOMPARE(lcd(), QStringLiteral("3,"));
+        auto *sign = qobject_cast<QPushButton *>(w->control(IDC_BUTTON_SIGN));
         QTest::keyClick(w, Qt::Key_F9);        QCOMPARE(lcd(), QStringLiteral("-3,"));
+        QVERIFY(sign->isDown());                                // looks pressed for a moment
+        QTRY_VERIFY(!sign->isDown());
         QTest::keyClick(w, Qt::Key_Enter, Qt::KeypadModifier);
+    }
+
+    // what the calculator gets from Qt for every key; what it does then is in test_app
+    void everyKey()
+    {
+        struct Spy : calc32::Events {
+            std::vector<calc32::KeyPress> keys;
+            std::vector<int> commands;
+            void command(int id) override { commands.push_back(id); }
+            bool key(const calc32::KeyPress &press) override { keys.push_back(press); return true; }
+            void choose(int, int) override {}
+            void menuOpening() override {}
+            void closed(calc32::Form) override {}
+        } spy;
+        open(LAYOUT_SCIENTIFIC);
+        w->setEvents(&spy);
+        const auto end = qScopeGuard([this] { w->setEvents(app); });
+        auto one = [&](int key, char ch, bool ctrl) {
+            if (spy.keys.size() == 2 && !spy.keys[0].key && !spy.keys[0].ch) spy.keys.erase(spy.keys.begin());      // Ctrl itself
+            const bool same = spy.keys.size() == 1 && spy.commands.empty() && spy.keys[0].key == key && spy.keys[0].ch == ch
+                && spy.keys[0].ctrl == ctrl && !spy.keys[0].repeat;
+            spy.keys.clear();
+            return same;
+        };
+        const QList<QPair<int, int>> special = {
+            { Qt::Key_Return, CORE_KEY_RETURN }, { Qt::Key_Enter, CORE_KEY_RETURN },    { Qt::Key_Escape, CORE_KEY_ESCAPE },
+            { Qt::Key_Backspace, CORE_KEY_BACK }, { Qt::Key_Delete, CORE_KEY_DELETE },  { Qt::Key_Insert, CORE_KEY_INSERT },
+            { Qt::Key_F2, CORE_KEY_F2 },    { Qt::Key_F3, CORE_KEY_F3 },    { Qt::Key_F4, CORE_KEY_F4 },    { Qt::Key_F5, CORE_KEY_F5 },
+            { Qt::Key_F6, CORE_KEY_F6 },    { Qt::Key_F7, CORE_KEY_F7 },    { Qt::Key_F8, CORE_KEY_F8 },    { Qt::Key_F9, CORE_KEY_F9 },
+            { Qt::Key_F10, CORE_KEY_F10 },  { Qt::Key_F11, CORE_KEY_F11 },  { Qt::Key_F12, CORE_KEY_F12 } };
+        for (const auto &k : special) { QTest::keyClick(w, Qt::Key(k.first)); QVERIFY2(one(k.second, 0, false), qPrintable(QString::number(k.first))); }
+        for (char ch = 33; ch < 127; ch++) { QTest::keyClicks(w, QString(QLatin1Char(ch))); QVERIFY2(one(0, ch, false), &ch); }
+        QTest::keyClick(w, Qt::Key_5, Qt::KeypadModifier);                      QVERIFY(one(0, '5', false));
+        for (int k = Qt::Key_A; k <= Qt::Key_Z; k++) {
+            const QKeySequence ctrl(Qt::CTRL | Qt::Key(k));                     // Ctrl+C, Ctrl+V; a desktop may have others, too
+            if (QKeySequence::keyBindings(QKeySequence::Copy).contains(ctrl) || QKeySequence::keyBindings(QKeySequence::Paste).contains(ctrl)) continue;
+            QTest::keyClick(w, Qt::Key(k), Qt::ControlModifier);
+            QVERIFY2(one(0, char('A' + k - Qt::Key_A), true), qPrintable(ctrl.toString()));
+        }
+        for (Qt::KeyboardModifier other : { Qt::AltModifier, Qt::MetaModifier }) QTest::keyClick(w, Qt::Key_5, other);
+        QVERIFY(spy.keys.empty());                                              // for the menu and the desktop
+        QKeyEvent russian(QEvent::KeyPress, 0x424, Qt::NoModifier, QString(QChar(0x444)));      // F in another layout
+        QCoreApplication::sendEvent(w, &russian);                               QVERIFY(one(0, 0, false));
+        QKeyEvent held(QEvent::KeyPress, Qt::Key_5, Qt::NoModifier, QStringLiteral("5"), true);
+        QCoreApplication::sendEvent(w, &held);
+        QVERIFY(spy.keys.size() == 1 && spy.keys[0].repeat);
+
+        spy.keys.clear();
+        QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(w, Qt::Key_V, Qt::ControlModifier);
+        QVERIFY(spy.commands == std::vector<int>({ IDM_EDIT_COPY, IDM_EDIT_PASTE }));
+    }
+
+    // a click in the middle of every button of every mode is the command of this button
+    void everyButton()
+    {
+        struct Spy : calc32::Events {
+            std::vector<int> commands;
+            void command(int id) override { commands.push_back(id); }
+            bool key(const calc32::KeyPress &) override { return false; }
+            void choose(int, int) override {}
+            void menuOpening() override {}
+            void closed(calc32::Form) override {}
+        } spy;
+        for (int l = 0; l < 3; l++) for (bool hex : { false, true }) {
+            if (hex && l != LAYOUT_SCIENTIFIC) continue;
+            open(l);
+            for (int part : { int(calc32::IDM_HISTORY), int(calc32::IDM_EXPRESSION), int(calc32::IDM_BITS) }) app->command(part);
+            if (hex) app->command(IDC_RADIO_HEX);
+            app->command(IDC_BUTTON_1);
+            app->command(IDC_BUTTON_EQU);
+            QCoreApplication::processEvents();
+            w->setEvents(&spy);
+            const auto end = qScopeGuard([this] { w->setEvents(app); });
+            int buttons = 0;
+            for (auto *b : w->findChildren<QAbstractButton *>()) {
+                if (!b->isVisible() || !b->isEnabled() || !b->objectName().startsWith(QLatin1String("id"))) continue;
+                const QPoint place = b->mapTo(w, b->rect().center());
+                QCOMPARE(w->childAt(place), static_cast<QWidget *>(b));
+                QTest::mouseClick(b, Qt::LeftButton);
+                QVERIFY2(spy.commands.size() == 1 && spy.commands[0] == b->objectName().mid(2).toInt(), qPrintable(b->objectName()));
+                spy.commands.clear();
+                buttons++;
+            }
+            QVERIFY(buttons > 20 + 64);
+        }
+    }
+
+    void aboutBox()
+    {
+        open(LAYOUT_STANDARD);
+        QString title, text;
+        QSize button;
+        QTimer waiting;                                         // the box appears when the menu command is executed
+        connect(&waiting, &QTimer::timeout, this, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (box) { title = box->windowTitle(); text = box->text(); button = box->buttons().first()->size(); box->accept(); }
+        });
+        waiting.start(10);
+        for (int theme : { Light, Dark, Classic }) {
+            app->command(calc32::IDM_THEME_FIRST + theme);
+            title.clear();
+            triggerMenu(QStringLiteral("О программе"));
+            QTRY_COMPARE(title, QStringLiteral("Calc32"));
+            QVERIFY(text.startsWith(QStringLiteral("<b>Calc32</b> " CALC_VERSION "<br>")));
+            QVERIFY(text.contains(QStringLiteral("Ratpack")) && text.contains(QStringLiteral("Qt ") + QLatin1String(qVersion())) && !text.contains(QLatin1Char('\n')));
+            QVERIFY2(button.width() >= 70 && button.height() >= 20, qPrintable(QStringLiteral("%1x%2").arg(button.width()).arg(button.height())));      // OK
+        }
+    }
+
+    // Options -> Scale is multiplied by the factor of the user
+    void scaleOfTheProgram()
+    {
+        QCOMPARE(scaleFactor("", 150), QByteArray("1.5"));
+        QCOMPARE(scaleFactor("1.5", 200), QByteArray("3"));
+        QCOMPARE(scaleFactor("2", 125), QByteArray("2.5"));
+        for (const char *wrong : { "0", "-1", "large" }) QCOMPARE(scaleFactor(wrong, 125), QByteArray("1.25"));
+        // the place of the window is saved in pixels of 100 %
+        open(LAYOUT_STANDARD);
+        close();
+        MainWindow large(200);
+        calc32::App calculator(large, clipboardQt, settings, qtSystem());
+        calculator.start();
+        large.move(100, 60);
+        large.close();
+        QCOMPARE(QSettings().value(QStringLiteral("pos")).toPoint(), QPoint(200, 120));
+        large.move(0, 0);
+        large.restorePlace();
+        QCOMPARE(large.pos(), QPoint(100, 60));
+        for (const QPoint &nowhere : { QPoint(90000, 100), QPoint(100, 90000), QPoint(-90000, 100) }) {        // a second screen that is not there any more
+            QSettings().setValue(QStringLiteral("pos"), nowhere);
+            large.restorePlace();
+            QCOMPARE(large.pos(), QPoint(100, 60));
+        }
+        QSettings().remove(QStringLiteral("pos"));
+        large.restorePlace();                                   // the first start
+        QCOMPARE(large.pos(), QPoint(100, 60));
+    }
+
+    // another mode, panel or language only changes the size of the window. It must not disappear on the way: the window manager
+    // would put it somewhere else
+    void windowStays()
+    {
+        struct Watcher : QObject {
+            int hidden = 0;
+            bool eventFilter(QObject *, QEvent *e) override { hidden += e->type() == QEvent::Hide; return false; }
+        } watcher;
+        open(LAYOUT_STANDARD);
+        w->move(40, 30);
+        QCoreApplication::processEvents();
+        w->windowHandle()->installEventFilter(&watcher);
+        QSize size = w->size();
+        for (const char *item : { "Инженерный", "Перевод", "Обычный", "Журнал", "Строка выражения", "Биты числа", "Инженерный", "Двоичный", "English", "History", "Expression", "Bits",
+                                  "Русский", "Обычный" }) {
+            triggerMenu(QString::fromUtf8(item));
+            for (int i = 0; i < 3; i++) QCoreApplication::processEvents();
+            QVERIFY2(!watcher.hidden && w->isVisible(), item);
+            QCOMPARE(w->pos(), QPoint(40, 30));
+        }
+        QCOMPARE(w->size(), size);
+    }
+
+    // The left edge of the main window: outside the screen, because that of the tests is narrow
+    int roomForStatistics() const { return w->screen()->availableGeometry().right() - 300 - w->width(); }
+
+    // the frame, which comes from the window manager, must not move the window a little further at every start
+    void placeOfTheWindow()
+    {
+        open(LAYOUT_STANDARD);
+        close();
+        const QPoint place(60, 50);
+        QSettings().setValue(QStringLiteral("pos"), place);
+        for (int start = 0; start < 4; start++) {
+            MainWindow window;
+            calc32::App calculator(window, clipboardQt, settings, qtSystem());
+            calculator.start();
+            window.restorePlace();
+            window.show();
+            QCoreApplication::processEvents();
+            QVERIFY(window.frameGeometry().top() < window.geometry().top());        // there is a frame
+            QCOMPARE(window.geometry().topLeft(), place);
+            window.close();
+            QCOMPARE(QSettings().value(QStringLiteral("pos")).toPoint(), place);
+        }
+        // the statistics are next to the window, but not outside the screen
+        open(LAYOUT_SCIENTIFIC);
+        const QRect screen = w->screen()->availableGeometry();
+        for (const bool room : { true, false }) {
+            w->move(room ? roomForStatistics() : screen.right() - w->width() / 2, 100);
+            QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+            QVERIFY(screen.contains(w->statDialog()->geometry()));
+            QCOMPARE(w->statDialog()->geometry().left() > w->geometry().right(), room);
+            w->statDialog()->close();
+            QCoreApplication::processEvents();
+        }
+    }
+
+    void settingsOfTheOldProgram()
+    {
+        close();
+        const QString name = QCoreApplication::organizationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("calc32-test-first"));
+        QSettings old(QStringLiteral("reactos-calc-qt"), QStringLiteral("calc"));
+        QSettings().clear();
+        old.clear();
+        takeOldSettings();
+        QVERIFY(QSettings().allKeys().isEmpty());
+        old.setValue(QStringLiteral("theme"), QStringLiteral("dark"));
+        old.setValue(QStringLiteral("layout"), 0);
+        old.setValue(QStringLiteral("something"), 1);
+        old.sync();
+        takeOldSettings();
+        QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), QStringLiteral("dark"));
+        QCOMPARE(QSettings().value(QStringLiteral("layout")).toInt(), 0);
+        QCOMPARE(QSettings().allKeys().size(), 2);
+        QSettings().setValue(QStringLiteral("theme"), QStringLiteral("light"));
+        takeOldSettings();                                      // only once
+        QCOMPARE(QSettings().value(QStringLiteral("theme")).toString(), QStringLiteral("light"));
+        QSettings().clear();
+        old.clear();
+        QCoreApplication::setOrganizationName(name);
     }
 
     void scientificKeyboard()
@@ -194,6 +442,69 @@ private slots:
         click(QStringLiteral("2"));
         QTest::mouseClick(w->control(IDC_BUTTON_CONVERT), Qt::LeftButton);
         QCOMPARE(lcd(), QStringLiteral("3,218688"));
+
+        // chosen with the mouse, and then the number is typed: it goes to the calculator, not to the list
+        w->activateWindow();
+        QTRY_VERIFY(w->isActiveWindow());
+        for (int id : { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO }) {
+            QTest::keyClick(w, Qt::Key_Escape);
+            auto *box = qobject_cast<QComboBox *>(w->control(id));
+            QTest::mouseClick(box, Qt::LeftButton);
+            QTRY_VERIFY(box->view()->isVisible());
+            QTest::qWait(QApplication::doubleClickInterval() + 50);         // the same click does not choose
+            const QPoint place = box->view()->visualRect(box->model()->index(1, 0)).center();
+            QMouseEvent move(QEvent::MouseMove, QPointF(place), box->view()->viewport()->mapToGlobal(place), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(box->view()->viewport(), &move);
+            QTest::mouseClick(box->view()->viewport(), Qt::LeftButton, {}, place);
+            QTRY_VERIFY(!box->view()->isVisible());
+            QCOMPARE(box->currentIndex(), 1);
+            QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(box));
+            QTest::keyClicks(box, QStringLiteral("1,5"));
+            QCOMPARE(lcd(), QStringLiteral("1,5"));
+            QTest::keyClicks(w, QStringLiteral("*2="));
+            QCOMPARE(lcd(), QStringLiteral("3,"));
+            QCOMPARE(box->currentIndex(), 1);
+        }
+        // and with the keyboard: arrows and letters are for the list
+        auto *box = qobject_cast<QComboBox *>(w->control(IDC_COMBO_CATEGORY));
+        box->setFocus();
+        QTest::keyClick(box, Qt::Key_Home);
+        for (int i = 1; i < 4; i++) { QTest::keyClick(box, Qt::Key_Down); QCOMPARE(box->currentIndex(), i); QVERIFY(box->hasFocus()); }
+        const QString chosen = box->currentText();
+        QKeyEvent letter(QEvent::KeyPress, 0x41C, Qt::NoModifier, QStringLiteral("м"));         // Мощность, Масса
+        QCoreApplication::sendEvent(box, &letter);
+        QVERIFY(box->currentText().startsWith(QStringLiteral("М")) && box->currentText() != chosen);
+        QTest::keyClick(box, Qt::Key_Space);
+        QTRY_VERIFY(box->view()->isVisible());
+        QTest::keyClick(box->view(), Qt::Key_Escape);
+        QTRY_VERIFY(!box->view()->isVisible() && box->hasFocus());
+        QCOMPARE(lcd(), QStringLiteral("3,"));
+        const int unit = box->currentIndex();
+        QTest::keyClicks(box, QStringLiteral("7"));
+        QCOMPARE(lcd(), QStringLiteral("7,"));
+        QCOMPARE(box->currentIndex(), unit);
+        QVERIFY(w->hasFocus());
+    }
+
+    // the menus open with the mouse, also with the broom in the menu bar; closing the window saves the settings
+    void menusAndClosing()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        w->activateWindow();
+        for (const char *item : { "Журнал", "Журнал" }) {
+            triggerMenu(QString::fromUtf8(item));
+            for (QAction *a : w->menuBar()->actions()) {
+                QTest::mouseClick(w->menuBar(), Qt::LeftButton, {}, w->menuBar()->actionGeometry(a).center());
+                QCOMPARE(QApplication::activePopupWidget(), static_cast<QWidget *>(a->menu()));
+                a->menu()->close();
+            }
+        }
+        triggerMenu(QStringLiteral("Обычный"));
+        triggerMenu(QStringLiteral("Группировать"));
+        QVERIFY(w->close());
+        QCOMPARE(QSettings().value(QStringLiteral("layout")).toInt(), int(LAYOUT_STANDARD));
+        QCOMPARE(QSettings().value(QStringLiteral("UseSep")).toString(), QStringLiteral("true"));
+        core_set_grouping(0);
     }
 
     void statistics()
@@ -204,11 +515,143 @@ private slots:
         QVERIFY(w->statDialog());
         click(QStringLiteral("1 dat 2 dat 6 dat ave"));
         QCOMPARE(lcd(), QStringLiteral("3,"));
-        QCOMPARE(w->statDialog()->findChild<QListWidget *>()->count(), 3);
+        auto *list = w->statDialog()->findChild<QListWidget *>();
+        QCOMPARE(list->count(), 3);
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);      // the same window
+        QCOMPARE(w->statDialog()->findChild<QListWidget *>(), list);
+        QWidget *port = list->viewport();
+        const QPoint second = list->visualItemRect(list->item(1)).center();
+        QTest::mouseClick(port, Qt::LeftButton, {}, second);
+        QTest::mouseDClick(port, Qt::LeftButton, {}, second);               // Load
+        QCOMPARE(lcd(), QStringLiteral("2,"));
+        click(QStringLiteral("fe"));                                        // the numbers in the list follow, the chosen one stays
+        QCOMPARE(list->item(1)->text(), QStringLiteral("2.e+0"));
+        QCOMPARE(list->currentRow(), 1);
+        click(QStringLiteral("fe"));
+        QCOMPARE(list->item(1)->text(), QStringLiteral("2"));
+        auto button = [this](int id) { return w->statDialog()->findChild<QPushButton *>(QStringLiteral("id%1").arg(id)); };
+        QTest::mouseClick(button(IDC_BUTTON_CD), Qt::LeftButton);
+        QCOMPARE(list->count(), 2);
+        QTest::mouseClick(button(IDC_BUTTON_RET), Qt::LeftButton);
+        QTest::keyClicks(w, QStringLiteral("+5="));
+        QCOMPARE(lcd(), QStringLiteral("7,"));
+        QTest::mouseClick(button(IDC_BUTTON_CAD), Qt::LeftButton);
+        QCOMPARE(list->count(), 0);
         w->statDialog()->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!w->statDialog());
         QVERIFY(!w->control(IDC_BUTTON_AVE)->isEnabled());
+    }
+
+    // the window of the statistics is beside the main one, there is at most one, and it goes with the mode
+    void statisticsWindow()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        w->move(roomForStatistics(), 40);
+        auto windows = [this] { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); return w->findChildren<QDialog *>().size(); };
+        auto numbers = [this] { return w->statDialog()->findChild<QListWidget *>()->count(); };
+        QCOMPARE(windows(), 0);
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        QDialog *box = w->statDialog();
+        QVERIFY(box && box->isVisible());
+        QCOMPARE(box->windowTitle(), QStringLiteral("Статистика"));
+        QVERIFY2(box->x() >= w->x() + w->width() && box->y() == w->y(), qPrintable(QStringLiteral("%1 %2").arg(box->x()).arg(box->y())));
+        QCOMPARE(box->minimumSize(), box->maximumSize());
+        click(QStringLiteral("1 dat 2 dat"));
+        box->activateWindow();
+        QTRY_VERIFY(box->isActiveWindow());
+        QTest::mouseClick(box->findChild<QPushButton *>(QStringLiteral("id%1").arg(IDC_BUTTON_RET)), Qt::LeftButton);
+        QTRY_VERIFY(w->isActiveWindow() && w->hasFocus());
+
+        triggerMenu(QStringLiteral("English"));                 // another one with the same numbers
+        QCOMPARE(windows(), 1);
+        QCOMPARE(w->statDialog()->windowTitle(), QStringLiteral("Statistics box"));
+        QCOMPARE(numbers(), 2);
+        triggerMenu(QStringLiteral("Standard"));
+        QCOMPARE(windows(), 0);
+        triggerMenu(QStringLiteral("Scientific"));
+        QVERIFY(!w->control(IDC_BUTTON_AVE)->isEnabled());
+
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        QCOMPARE(numbers(), 0);
+        click(QStringLiteral("5 dat"));
+        QTest::keyClick(w->statDialog(), Qt::Key_Escape);       // the user closes it
+        QCOMPARE(windows(), 0);
+        QVERIFY(!w->control(IDC_BUTTON_AVE)->isEnabled());
+        QCOMPARE(calc_stat_count(), 0);
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        close();                                                // together with the main window
+    }
+
+    // nothing is left of what was shown before, and the keys go to the calculator again
+    void rebuilding()
+    {
+        open(LAYOUT_CONVERSION);
+        QCOMPARE(w->windowTitle(), QStringLiteral("Calc32"));
+        w->activateWindow();
+        QTRY_VERIFY(w->isActiveWindow());
+        w->control(IDC_COMBO_FROM)->setFocus();
+        triggerMenu(QStringLiteral("Инженерный"));
+        QTRY_VERIFY(w->hasFocus());
+        auto brooms = [this] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return w->findChildren<QWidget *>(QStringLiteral("id%1").arg(int(calc32::IDC_BUTTON_CLEAR_HISTORY))).size();
+        };
+        for (const char *item : { "Журнал", "English", "Bits", "Русский", "Обычный", "Инженерный" }) {
+            triggerMenu(QString::fromUtf8(item));
+            QCOMPARE(brooms(), 1);
+        }
+        QCOMPARE(w->control(calc32::IDC_BUTTON_CLEAR_HISTORY)->accessibleName(), QStringLiteral("Очистить журнал"));
+        triggerMenu(QStringLiteral("Журнал"));
+        QCOMPARE(brooms(), 0);
+
+        // the menu of the display; there is something to paste or not
+        auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+        QMenu *edit = w->menuBar()->actions().at(0)->menu();
+        for (const char *text : { "", "5" }) {
+            if (*text) QGuiApplication::clipboard()->setText(QLatin1String(text)); else QGuiApplication::clipboard()->clear();
+            emit number->customContextMenuRequested(QPoint(5, 5));
+            auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(m && m->actions().size() == 2);
+            QVERIFY(m->actions().at(0)->isEnabled());
+            QCOMPARE(m->actions().at(1)->isEnabled(), *text != 0);
+            m->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(w->findChildren<QMenu *>(QString(), Qt::FindDirectChildrenOnly).isEmpty());
+            QGuiApplication::clipboard()->clear();
+            if (!*text) QGuiApplication::clipboard()->setText(QStringLiteral("5"));                  // the other way round
+            emit edit->aboutToShow();
+            QCOMPARE(edit->actions().at(1)->isEnabled(), !*text);
+        }
+
+        // one of a group is chosen: a dot; the parts of the window are switched on and off: a tick
+        int dots = 0, ticks = 0;
+        for (QAction *a : w->menuBar()->findChildren<QAction *>()) {
+            if (!a->isCheckable()) continue;
+            const bool group = a->actionGroup() && a->actionGroup()->isExclusive();
+            (group ? dots : ticks)++;
+            if (a->text().contains(QLatin1String("Ctrl+H")) || a->text().contains(QLatin1String("Ctrl+B"))) QVERIFY(!group);
+        }
+        QCOMPARE(dots, calc32::themeCount + 3 + calc32::scaleCount);
+        QVERIFY(ticks > 3);
+
+        // nothing piles up: every change of the number base left the old menus in the memory, a quarter of a megabyte
+        using namespace calc32;
+        const QList<QList<int>> rounds = {
+            { IDC_RADIO_HEX, IDC_RADIO_DEC }, { IDM_HISTORY, IDM_HISTORY }, { IDM_EXPRESSION, IDM_EXPRESSION }, { IDM_BITS, IDM_BITS }, { IDM_VIEW_GROUP, IDM_VIEW_GROUP },
+            { IDM_LANGUAGE_FIRST + 2, IDM_LANGUAGE_FIRST + 1 }, { IDM_THEME_FIRST + 1, IDM_THEME_FIRST + 2, IDM_THEME_FIRST },
+            { IDM_VIEW_STANDARD, IDM_VIEW_CONVERSION, IDM_VIEW_SCIENTIFIC }, { IDC_BUTTON_STA, IDC_BUTTON_1, IDC_BUTTON_DAT, IDM_VIEW_SCIENTIFIC } };
+        for (const QList<int> &round : rounds) {
+            auto objects = [&] {
+                for (int id : round) app->command(id);
+                QCoreApplication::processEvents();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                return w->findChildren<QObject *>().size();
+            };
+            const auto first = objects();
+            for (int i = 0; i < 5; i++) objects();
+            QVERIFY2(objects() < first + 10, qPrintable(QStringLiteral("%1: %2 objects, then %3").arg(round[0]).arg(first).arg(objects())));     // Qt adds one or two
+        }
     }
 
     // nothing overlaps and no label is cut off
@@ -249,9 +692,56 @@ private slots:
         QCOMPARE(l->text().remove(QLatin1Char(' ')).size(), 64);
         QVERIFY(l->fontMetrics().horizontalAdvance(l->text()) <= l->contentsRect().width());
         core_set_grouping(0);
+
+        // a short number is large, a long one as large as there is room for
+        for (int layout : { LAYOUT_STANDARD, LAYOUT_SCIENTIFIC }) {
+            open(layout);
+            l = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QCOMPARE(l->fontInfo().pixelSize(), 19);
+            for (int digits = 1; digits <= 32; digits++) {
+                click(QStringLiteral("8"));
+                const int width = l->fontMetrics().horizontalAdvance(l->text()), room = l->contentsRect().width();
+                QVERIFY2(width <= room && (l->fontInfo().pixelSize() == 19 || width > room * 8 / 10), qPrintable(QStringLiteral("%1 digits: %2 of %3").arg(digits).arg(width).arg(room)));
+            }
+            click(QStringLiteral("c"));
+            QCOMPARE(l->fontInfo().pixelSize(), 19);
+        }
     }
 
     // Linux usually lacks Tahoma, so Qt uses the system font; many of them are wider
+    // As a desktop does it: its own font for these widgets, and the news for the window
+    void fontOfTheDesktop(const QFont &font)
+    {
+        for (const char *kind : { "QPushButton", "QRadioButton", "QCheckBox", "QLabel", "QListView", "QMenuBar", "QMenu" }) QApplication::setFont(font, kind);
+        QEvent changed(QEvent::ApplicationFontChange);
+        QApplication::sendEvent(w, &changed);
+        for (int i = 0; i < 3; i++) QCoreApplication::processEvents();
+    }
+    // KDE gives its new colours, style and fonts to the programs that are running: the calculator must look as before
+    void newThemeOfTheDesktop()
+    {
+        const QFont font = QApplication::font();
+        for (int theme : { Light, Dark, Classic }) {
+            open(LAYOUT_SCIENTIFIC, true, theme);
+            triggerMenu(QStringLiteral("Строка выражения"));
+            click(QStringLiteral("1 / 3 ="));
+            auto look = [this] { for (int i = 0; i < 3; i++) QCoreApplication::processEvents(); return w->grab().toImage(); };
+            const QImage before = look();
+            QApplication::setPalette(QPalette(theme == Dark ? Qt::white : Qt::black));
+            QVERIFY(QApplication::palette().color(QPalette::Window) != QColor(calc32::themes[theme].window));
+            QVERIFY(look() == before);
+            for (const char *style : { "Windows", "Fusion" }) {
+                QApplication::setStyle(QString::fromLatin1(style));
+                QVERIFY2(look() == before, style);
+            }
+            QFont large = font;
+            large.setPixelSize(20);
+            fontOfTheDesktop(large);
+            QCOMPARE(w->control(IDC_BUTTON_7)->fontInfo().pixelSize(), 13);
+            QApplication::setStyle(QStringLiteral("Windows"));      // here the fonts of the classes are gone, too
+            QVERIFY(look() == before);
+        }
+    }
     void textFitsInCommonFonts_data()
     {
         QTest::addColumn<QString>("family");
@@ -271,13 +761,22 @@ private slots:
             f.setFamily(family);
             QApplication::setFont(f);
             if (hex) app->command(IDC_RADIO_HEX);
-            for (auto *b : w->centralWidget()->findChildren<QAbstractButton *>()) {
-                if (!b->isVisible()) continue;
-                const int need = qobject_cast<QPushButton *>(b) ? b->fontMetrics().horizontalAdvance(b->text()) + 4 : b->sizeHint().width();
-                if (need > b->width()) cut << QStringLiteral("%1 (%2 > %3)").arg(b->text()).arg(need).arg(b->width());
+            for (const bool desktop : { false, true }) {        // the small letters of the program, then those of a desktop, which are too large
+                if (desktop) { f.setPixelSize(20); fontOfTheDesktop(f); }
+                for (auto *b : w->centralWidget()->findChildren<QAbstractButton *>()) {
+                    if (!b->isVisible()) continue;
+                    QStyleOptionButton option;
+                    option.initFrom(b);
+                    const bool radio = qobject_cast<QRadioButton *>(b), check = qobject_cast<QCheckBox *>(b);
+                    const int need = b->fontMetrics().horizontalAdvance(b->text()) + (radio || check ? 0 : 4);
+                    const int room = radio || check ? b->style()->subElementRect(radio ? QStyle::SE_RadioButtonContents : QStyle::SE_CheckBoxContents, &option, b).width() : b->width();
+                    if (need > room) cut << QStringLiteral("%1 (%2 > %3)").arg(b->text()).arg(need).arg(room);
+                }
+                for (auto *lb : w->centralWidget()->findChildren<QLabel *>())
+                    if (lb->fontMetrics().horizontalAdvance(lb->text()) > lb->width() || lb->fontMetrics().height() > lb->height()) cut << lb->text();
+                const QMenuBar *menu = w->menuBar();
+                if (menu->actionGeometry(menu->actions().last()).right() >= menu->width()) cut << menu->actions().last()->text();
             }
-            for (auto *lb : w->centralWidget()->findChildren<QLabel *>())
-                if (lb->fontMetrics().horizontalAdvance(lb->text()) > lb->width()) cut << lb->text();
         }
         cut.removeDuplicates();
         QVERIFY2(cut.isEmpty(), qPrintable(cut.join(QStringLiteral("; "))));
@@ -335,6 +834,10 @@ private slots:
             QVERIFY(list && list->isVisible());
             QCOMPARE(list->count(), 1);
             QCOMPARE(list->item(0)->text(), QStringLiteral("12 + 30 =\n42"));
+            const QImage field = list->grab().toImage();
+            const QColor back(calc32::themes[theme].base);
+            if (theme != Classic)                                   // the frame of the list; in Classic it is two pixels wide, and the outer one is white
+                for (Qt::Edge side : { Qt::RightEdge, Qt::BottomEdge }) QVERIFY(atTheEnd(field, side) != QList<QColor>({ back, back }));
 
             QWidget *broom = w->control(calc32::IDC_BUTTON_CLEAR_HISTORY);
             const QRect place(broom->mapTo(w, QPoint(0, 0)), broom->size());
@@ -405,6 +908,15 @@ private slots:
         QCOMPARE(font, QFontInfo(QApplication::font()).pixelSize());
         QVERIFY2(newest <= simple, qPrintable(QStringLiteral("%1 %2").arg(newest).arg(simple)));        // 0,33333333333333333333333333333333 / 3 =
         QCOMPARE(bottom, bar);
+
+        // the places in the window have fixed sizes: larger letters would be cut off, smaller ones are taken as they are
+        for (int size : { 9, 13, 14, 30 }) {
+            large.setPixelSize(size);
+            fontOfTheDesktop(large);
+            for (int id : { IDC_BUTTON_7, IDC_RADIO_HEX, IDC_CHECK_INV, IDC_TEXT_MEMORY }) QCOMPARE(w->control(id)->fontInfo().pixelSize(), qMin(size, 13));
+            QCOMPARE(w->menuBar()->fontInfo().pixelSize(), qMin(size, 13));
+        }
+        fontOfTheDesktop(QApplication::font());
     }
 
     // the result of the chosen entry is copied, with Ctrl+C and with the menu; the highlight shows what
@@ -513,23 +1025,105 @@ private slots:
             click(QStringLiteral("hex 0 not bin or 1 ="));      // 64 digits do not fit, but nothing is cut off
             QCoreApplication::processEvents();
             QVERIFY(height(0) > line);
+            const QImage image = list->viewport()->grab(list->visualItemRect(list->item(0))).toImage();
+            const int bottom = image.height() - int(4 * image.devicePixelRatio());
+            for (int y = bottom; y < image.height(); y++) for (int x = 0; x < image.width(); x++) QCOMPARE(image.pixelColor(x, y), image.pixelColor(0, 0));
+        }
+    }
+
+    // a very long expression takes three lines in the history, the tool tip has all of it
+    void longHistory()
+    {
+        open(LAYOUT_STANDARD);
+        triggerMenu(QStringLiteral("Журнал"));
+        auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+        auto height = [&] { QCoreApplication::processEvents(); return list->visualItemRect(list->item(0)).height(); };
+        const int line = QFontMetrics(list->font()).height();
+        int one = 0;
+        for (int numbers : { 2, 20, 30, 60, 200 }) {            // 11 characters each: one line, about 5, 8, 15, 50
+            QString typed = QStringLiteral("12345678");
+            for (int i = 1; i < numbers; i++) typed += QStringLiteral("+12345678");
+            QTest::keyClicks(w, typed);
+            QTest::keyClick(w, Qt::Key_Return);
+            QCOMPARE(list->item(0)->text().section(QLatin1Char('\n'), 1, 1), QString::number(12345678LL * numbers));
+            if (!one) one = height();
+            QCOMPARE(height(), numbers == 2 ? one : one + 2 * line);
+            if (numbers < 90) QCOMPARE(list->item(0)->toolTip().count(QStringLiteral("12345678")), numbers);
+        }
+        const QImage drawn = list->viewport()->grab(list->visualItemRect(list->item(0))).toImage();     // the third line ends with "..."
+        QVERIFY(!drawn.isNull());
+    }
+
+    // an entry of the history as it is drawn: the expression small and pale, the result large, both at the right edge; the chosen one has other colours
+    void drawnHistory()
+    {
+        for (int theme : { Light, Dark, Classic }) {
+            open(LAYOUT_STANDARD, true, theme);
+            const calc32::Theme &t = calc32::themes[theme];
+            triggerMenu(QStringLiteral("Журнал"));
+            auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            for (const bool scrollBar : { false, true }) {
+                for (int i = 0; i < (scrollBar ? 12 : 2); i++) click(QStringLiteral("88 + 88 ="));
+                QCoreApplication::processEvents();
+                QCOMPARE(list->verticalScrollBar()->maximum() > 0, scrollBar);
+                for (const bool chosen : { false, true }) {
+                    list->clearSelection();
+                    const QRect place = list->visualItemRect(list->item(0));
+                    if (chosen) QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place.center());
+                    const int edge = 2;                                         // the frame of the list can get into the outer pixels
+                    const QImage image = list->grab(place.translated(list->viewport()->pos()).adjusted(edge, edge, -edge, -edge)).toImage();
+                    const QColor back = pixel(image, 2, 2);
+                    QCOMPARE(back, QColor(chosen ? t.highlight : t.base));
+                    // the lines of the text: from, to
+                    QList<QPair<int, int>> lines;
+                    int right = 0, left = image.width();
+                    for (int y = 0; y < image.height(); y++) {
+                        bool text = false;
+                        for (int x = 0; x < image.width(); x++) if (image.pixelColor(x, y) != back) { text = true; right = qMax(right, x); left = qMin(left, x); }
+                        if (text && (lines.isEmpty() || lines.last().second < y - 1)) lines << qMakePair(y, y);
+                        else if (text) lines.last().second = y;
+                    }
+                    QCOMPARE(lines.size(), 2);
+                    const double ratio = image.devicePixelRatio();
+                    QVERIFY(lines[0].first >= (4 - edge) * ratio && image.height() - 1 - lines[1].second >= (4 - edge) * ratio);    // nothing is cut off
+                    const int margin = edge + int((image.width() - 1 - right) / ratio);
+                    QVERIFY2(margin >= 5 && margin <= 9, qPrintable(QString::number(margin)));
+                    QVERIFY(left > image.width() / 3);
+                    QVERIFY(lines[1].second - lines[1].first > (lines[0].second - lines[0].first) * 5 / 4);     // the result is larger
+                    const QColor small = ink(image.copy(0, 0, image.width(), lines[0].second + 1), back), large = ink(image.copy(0, lines[1].first, image.width(), image.height() - lines[1].first), back);
+                    QVERIFY2(contrast(large, back) > contrast(small, back) * 1.1 && contrast(small, back) > 2.5, qPrintable(large.name() + small.name()));
+                    QVERIFY(contrast(large, QColor(chosen ? t.highlightText : t.text)) < 1.5);
+                }
+            }
+            // a new entry is in sight, wherever the list was
+            list->scrollToBottom();
+            QVERIFY(list->verticalScrollBar()->value() > 0);
+            click(QStringLiteral("2 + 3 ="));
+            QCOMPARE(list->verticalScrollBar()->value(), 0);
         }
     }
 
     // How much is left free on both sides of the text in a label
     static QPair<double, double> freeColumns(QLabel *label)
     {
-        const QImage image = label->grab(label->contentsRect().adjusted(0, 0, 0, -1)).toImage();       // the border can get into the last row
+        const QImage image = label->grab(label->contentsRect().adjusted(1, 1, -1, -1)).toImage();     // at 150% the border can get into the outer pixels
         const QColor back = image.pixelColor(0, 0);
         int first = image.width(), last = -1;
         for (int x = 0; x < image.width(); x++) for (int y = 0; y < image.height(); y++)
             if (image.pixelColor(x, y) != back) { first = qMin(first, x); last = x; }
-        return qMakePair(first / image.devicePixelRatio(), (image.width() - 1 - last) / image.devicePixelRatio());
+        return qMakePair(1 + first / image.devicePixelRatio(), 1 + (image.width() - 1 - last) / image.devicePixelRatio());
     }
     // The colour in the middle of a point, at any scale
     static QColor pixel(const QImage &image, int x, int y)
     {
         return image.pixelColor(int((x + 0.5) * image.devicePixelRatio()), int((y + 0.5) * image.devicePixelRatio()));
+    }
+    // The colours of the last two pixels of a widget, in the middle of this side: a line there must not be covered at any scale
+    static QList<QColor> atTheEnd(const QImage &image, Qt::Edge side)
+    {
+        const QPoint middle = image.rect().center(), last(image.width() - 1, image.height() - 1);
+        if (side == Qt::BottomEdge) return { image.pixelColor(middle.x(), last.y()), image.pixelColor(middle.x(), last.y() - 1) };
+        return { image.pixelColor(last.x(), middle.y()), image.pixelColor(last.x() - 1, middle.y()) };
     }
     QLabel *expression() const { return w->centralWidget()->findChild<QLabel *>(QStringLiteral("expression")); }
     void triggerMenu(const QString &start)
@@ -567,7 +1161,7 @@ private slots:
             QVERIFY(line->parentWidget()->rect().contains(line->geometry() | number->geometry()));
             const QImage both = line->parentWidget()->grab().toImage();
             QCOMPARE(pixel(both, 0, 10), pixel(classic, 0, 10));                                            // the same frame
-            QCOMPARE(pixel(both, 20, line->parentWidget()->height() - 1), pixel(classic, 20, line->parentWidget()->height() - 17));
+            QVERIFY(atTheEnd(both, Qt::BottomEdge).contains(pixel(classic, 20, line->parentWidget()->height() - 17)));
             QVERIFY(line->geometry().bottom() < number->geometry().top());
             QVERIFY(line->fontMetrics().height() <= line->contentsRect().height());
             QVERIFY(number->fontMetrics().height() <= number->contentsRect().height());
@@ -816,12 +1410,85 @@ private slots:
         }
     }
 
+    // what makes it look like the Windows calculator: the kinds of the controls, the colours of the labels, the field with the number
+    void look()
+    {
+        for (int theme : { Light, Dark, Classic }) {
+            open(LAYOUT_SCIENTIFIC, true, theme);
+            QCoreApplication::processEvents();
+            const calc32::Theme &t = calc32::themes[theme];
+            QVERIFY(!(w->windowFlags() & Qt::WindowMaximizeButtonHint));
+            QCOMPARE(QApplication::style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal), int(theme == Classic));       // the style of Windows 95: a pressed button moves
+            const QPalette colours = QApplication::palette();
+            QVERIFY(colours.color(QPalette::Highlight) == QColor(t.highlight) && colours.color(QPalette::HighlightedText) == QColor(t.highlightText));
+            QVERIFY(colours.color(QPalette::ToolTipBase) == QColor(t.base) && colours.color(QPalette::ToolTipText) == QColor(t.text));
+            for (int id : { IDC_RADIO_HEX, IDC_RADIO_BIN, IDC_RADIO_DEG, IDC_RADIO_GRAD, IDC_RADIO_BYTE }) QVERIFY(qobject_cast<QRadioButton *>(w->control(id)));
+            for (int id : { IDC_CHECK_INV, IDC_CHECK_HYP }) QVERIFY(qobject_cast<QCheckBox *>(w->control(id)));
+            QCOMPARE(w->centralWidget()->findChildren<QRadioButton *>().size(), 11);
+            QCOMPARE(w->centralWidget()->findChildren<QCheckBox *>().size(), 2);
+            click(QStringLiteral("7 ms"));
+            QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);      // the buttons of the statistics are enabled
+            const struct { int id; unsigned colour; } labels[] = {
+                { IDC_BUTTON_MC, t.red }, { IDC_BUTTON_DIV, t.red }, { IDC_BUTTON_EQU, t.red }, { IDC_BUTTON_CANC, t.red }, { IDC_BUTTON_7, t.blue }, { IDC_BUTTON_PI, t.blue },
+                { IDC_BUTTON_STA, t.blue }, { IDC_BUTTON_SIN, t.purple }, { IDC_BUTTON_LEFTPAR, t.purple }, { IDC_BUTTON_NF, t.purple } };
+            for (const auto &l : labels) {
+                const QImage button = large(w->control(l.id));
+                const QRect inside = button.rect().adjusted(16, 16, -16, -16);              // without the border
+                const QColor back = button.pixelColor(inside.topLeft()), text = ink(button.copy(inside), back), want(l.colour);
+                const int differs = qAbs(text.red() - want.red()) + qAbs(text.green() - want.green()) + qAbs(text.blue() - want.blue());
+                QVERIFY2(differs < 60, qPrintable(QStringLiteral("%1: %2, not %3").arg(l.id).arg(text.name(), want.name())));
+            }
+            w->closeStatistics();
+
+            auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QCOMPARE(number->cursor().shape(), Qt::IBeamCursor);                // it can be selected
+            const QImage field = number->grab().toImage();
+            QCOMPARE(pixel(field, 20, 10), QColor(t.base));
+            QVERIFY(pixel(field, 0, 10) != QColor(t.base) && pixel(field, 20, 0) != QColor(t.base));     // a frame, sunken
+            const QPair<double, double> free = freeColumns(number);
+            QVERIFY2(free.second >= 3 && free.second < 12 && free.first > 200, qPrintable(QStringLiteral("%1 %2").arg(free.first).arg(free.second)));
+            auto *memory = qobject_cast<QLabel *>(w->control(IDC_TEXT_MEMORY));
+            QCOMPARE(memory->text(), QStringLiteral("M"));
+            const QPair<double, double> sides = freeColumns(memory);
+            QVERIFY(qAbs(sides.first - sides.second) <= 2);                     // in the middle
+
+            open(LAYOUT_CONVERSION, true, theme);
+            for (int id : { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO }) QVERIFY(qobject_cast<QComboBox *>(w->control(id)));
+            QCOMPARE(w->centralWidget()->findChildren<QComboBox *>().size(), 3);
+        }
+    }
+
+    // Enter in the statistics window is not one of its buttons, and a click beside the controls gives the keys back to the calculator
+    void focus()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        QTest::mouseClick(w->control(IDC_BUTTON_STA), Qt::LeftButton);
+        click(QStringLiteral("1 dat 2 dat"));
+        auto *list = w->statDialog()->findChild<QListWidget *>();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QTest::keyClick(list, Qt::Key_Return);
+        QTest::keyClick(w->statDialog(), Qt::Key_Return);
+        QVERIFY(w->statDialog() && w->statDialog()->isVisible());
+        QCOMPARE(list->count(), 2);
+        QCOMPARE(lcd(), QStringLiteral("2,"));
+
+        open(LAYOUT_CONVERSION);
+        w->activateWindow();
+        QTRY_VERIFY(w->isActiveWindow());
+        QWidget *box = w->control(IDC_COMBO_FROM);
+        box->setFocus();
+        QVERIFY(box->hasFocus());
+        QTest::mouseClick(w->windowHandle(), Qt::LeftButton, {}, QPoint(3, w->height() - 3));
+        QTRY_VERIFY(w->hasFocus());
+    }
+
     // a new scale needs a restart: the user is asked whether to do it now
     void scaleQuestion()
     {
         open(LAYOUT_STANDARD);
         click(QStringLiteral("42"));
         QString question;
+        int answers = 0;
         auto choose = [&](const char *scale, const char *answer) {
             question.clear();
             QTimer waiting;                                     // the question appears when the menu command is executed
@@ -830,6 +1497,7 @@ private slots:
                 if (!box) return;
                 waiting.stop();
                 question = box->text();
+                answers = int(box->buttons().size());
                 for (QAbstractButton *b : box->buttons())
                     if (b->text() == QString::fromUtf8(answer)) { b->click(); return; }
                 box->reject();                                  // as with Esc
@@ -842,6 +1510,7 @@ private slots:
         for (const char *answer : { "Позже", "Esc" }) {
             choose("150%", answer);
             QVERIFY(question.contains(QString::fromUtf8("после перезапуска")));
+            QCOMPARE(answers, 2);
             QVERIFY(!w->restartRequested() && w->isVisible());
             QCOMPARE(QSettings().value(QStringLiteral("scale")).toInt(), 150);
             QCOMPARE(lcd(), QStringLiteral("42,"));
@@ -902,6 +1571,109 @@ private slots:
 
         QVERIFY(choose("Same as system"));
         QCOMPARE(QSettings().value(QStringLiteral("language")).toString(), QStringLiteral("system"));
+    }
+
+    // What differs between the window and the state, "" if nothing does
+    QString difference(const calc32::State &state) const
+    {
+        for (const auto &s : state) {
+            const calc32::ItemState &want = s.second;
+            const QString name = QStringLiteral("id%1").arg(s.first);
+            QWidget *c = w->control(s.first);
+            if (!c && w->statDialog()) c = w->statDialog()->findChild<QWidget *>(name);
+            if (!c) continue;                                   // a menu item
+            if (c->isEnabled() != want.enabled) return name + QLatin1String(want.enabled ? " is not enabled" : " is enabled");
+            if (c->isVisible() != want.visible) return name + QLatin1String(want.visible ? " is not visible" : " is visible");
+            QStringList lines;
+            for (const std::string &line : want.list) lines << QString::fromStdString(line);
+            const QString text = QString::fromStdString(want.text);
+            if (s.first == IDC_TEXT_OUTPUT && expression()) {
+                const QString typed = QString::fromStdString(want.expression), seen = expression()->text();
+                if (seen != typed && !(typed.endsWith(seen.mid(1)) && expression()->toolTip().contains(typed))) return QStringLiteral("the expression is ") + seen;
+            }
+            if (auto *b = qobject_cast<QAbstractButton *>(c)) {
+                if (b->text().replace(QLatin1String("&&"), QLatin1String("&")) != text) return name + QStringLiteral(" says ") + b->text();
+                if (b->isCheckable() && b->isChecked() != want.checked) return name + QStringLiteral(" is checked");
+            } else if (auto *l = qobject_cast<QLabel *>(c)) {
+                if (l->text() != text) return name + QStringLiteral(" shows ") + l->text();
+                if (l->fontMetrics().horizontalAdvance(l->text()) > l->contentsRect().width()) return l->text() + QStringLiteral(" does not fit");
+            } else {
+                auto *box = qobject_cast<QComboBox *>(c);
+                const QAbstractItemModel *model = box ? box->model() : qobject_cast<QListWidget *>(c)->model();
+                QStringList shown;
+                for (int i = 0; i < model->rowCount(); i++) shown << model->index(i, 0).data().toString();
+                if (shown != lines) return name + QStringLiteral(" has ") + shown.join(QLatin1Char('|'));
+                if (box && box->currentIndex() != want.current) return name + QStringLiteral(" has another choice");
+            }
+        }
+        return QString();
+    }
+    // Any clicks, keys and menus in any order: the window shows what the calculator says, no more and no less
+    void randomUser()
+    {
+        std::mt19937 random(1);
+        auto any = [&random](int n) { return int(random() % unsigned(qMax(n, 1))); };
+        for (int session = 0; session < 9; session++) {
+            open(session % 3, any(2), any(3));
+            Recorder recorder(*w);
+            delete app;
+            app = new calc32::App(recorder, clipboardQt, settings, qtSystem());
+            app->start();
+            const auto end = qScopeGuard([this] { close(); });
+            auto settle = [] { for (int i = 0; i < 2; i++) QCoreApplication::processEvents(); };        // the commands of the menu are queued, and then the new contents
+            QString log;
+            for (int part : { int(calc32::IDM_HISTORY), int(calc32::IDM_EXPRESSION), int(calc32::IDM_BITS), int(IDC_BUTTON_STA) })
+                if (any(2) && (part != IDC_BUTTON_STA || w->control(part))) { app->command(part); log += QStringLiteral(" id%1").arg(part); }
+            if (w->statDialog()) for (int id : { IDC_BUTTON_1, IDC_BUTTON_DOT, IDC_BUTTON_5, IDC_BUTTON_DAT, IDC_BUTTON_2, IDC_BUTTON_DAT }) app->command(id);
+            settle();
+            for (int step = 0; step < 80; step++) {
+                QList<QAbstractButton *> buttons;
+                for (auto *b : w->findChildren<QAbstractButton *>())
+                    if (b->isVisible() && b->isEnabled() && b->objectName().startsWith(QLatin1String("id"))) buttons << b;
+                QList<QAction *> actions;
+                for (QAction *a : w->menuBar()->findChildren<QAction *>()) if (a->isEnabled() && !a->menu() && !a->isSeparator()) actions << a;
+                auto *history = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+                auto *numbers = w->statDialog() ? w->statDialog()->findChild<QListWidget *>() : nullptr;
+                QVERIFY(!buttons.isEmpty() && !actions.isEmpty());
+                QString what;
+                switch (any(12)) {
+                case 0: case 1: { const char ch = char(33 + any(94)); what = QLatin1Char(ch); QTest::keyClicks(w, what); break; }
+                case 2: { const int k = QList<int>({ Qt::Key_Return, Qt::Key_Escape, Qt::Key_Backspace, Qt::Key_Delete, Qt::Key_Insert })[any(5)]; what = QStringLiteral("key%1").arg(k); QTest::keyClick(w, Qt::Key(k)); break; }
+                case 3: { const int k = Qt::Key_F2 + any(11); what = QStringLiteral("F%1").arg(k - Qt::Key_F1 + 1); QTest::keyClick(w, Qt::Key(k)); break; }
+                case 4: { const int k = Qt::Key_A + any(26); what = QStringLiteral("Ctrl+") + QChar(k); QTest::keyClick(w, Qt::Key(k), Qt::ControlModifier); break; }
+                case 5: { QAction *a = actions[any(actions.size())]; what = a->text(); a->trigger(); break; }
+                case 6:
+                    for (int id : { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO })
+                        if (auto *box = qobject_cast<QComboBox *>(w->control(id))) { box->setCurrentIndex(any(box->count())); what = QStringLiteral("combo"); }
+                    break;
+                case 7:
+                    if (auto *list = any(2) ? history : numbers; list && list->count()) {
+                        const QPoint place = list->visualItemRect(list->item(any(list->count()))).center();
+                        what = QStringLiteral("list");
+                        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, place);
+                        if (any(2)) QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, place);
+                    }
+                    break;
+                case 8: what = QStringLiteral("dclick"); QTest::mouseDClick(w->control(IDC_TEXT_OUTPUT), Qt::LeftButton); break;
+                case 9: {
+                    if (w->statDialog() && !any(8)) { what = QStringLiteral("close"); w->statDialog()->close(); break; }
+                    const int id = QList<int>({ IDC_BUTTON_STA, IDC_BUTTON_DAT, IDC_BUTTON_FE })[any(3)];       // rare ones
+                    if (!w->control(id) || !w->control(id)->isEnabled()) break;
+                    what = QStringLiteral("id%1").arg(id);
+                    QTest::mouseClick(w->control(id), Qt::LeftButton);
+                    break;
+                }
+                default: { QAbstractButton *b = buttons[any(buttons.size())]; what = b->objectName(); QTest::mouseClick(b, Qt::LeftButton); }
+                }
+                settle();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                log += QLatin1Char(' ') + what;
+                const QString wrong = difference(recorder.state);
+                QVERIFY2(wrong.isEmpty(), qPrintable(wrong + QStringLiteral(" after") + log));
+                QCOMPARE(QString::fromStdString(recorder.state.at(IDC_TEXT_OUTPUT).text), QString::fromUtf8(core_display()));
+            }
+        }
+        core_set_grouping(0);
     }
 
     // by actual pixels: labels of the dark theme are readable (WCAG AA, 4.5:1)
