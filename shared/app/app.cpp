@@ -8,7 +8,6 @@
 
 namespace calc32 {
 
-static const char *const languageKeys[] = { "system", "ru", "en" };     // names in the settings file
 static const int combos[Units::Count] = { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO };
 
 static const struct { int idm, idc; } menuRadio[] = {
@@ -19,7 +18,7 @@ static const struct { int idm, idc; } menuRadio[] = {
 };
 
 App::App(Window &window, Clipboard &clipboard, Settings &settings, System system)
-    : m_window(window), m_clipboard(clipboard), m_settings(settings), m_system(std::move(system))
+    : m_window(window), m_clipboard(clipboard), m_settings(settings), m_system(std::move(system)), m_lang(findLanguage("en"))
 {
     m_window.setEvents(this);
 }
@@ -39,14 +38,10 @@ void App::start()
     m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
     m_theme = themeFromKey(m_settings.value("theme"));
     m_window.setTheme(themes[m_theme]);
-    setLanguage(languageFromKey(m_settings.value("language")));
-}
-
-App::Language App::languageFromKey(const std::string &key)
-{
-    for (Language l : { Language::Russian, Language::English })
-        if (key == languageKeys[int(l)]) return l;
-    return Language::System;
+    const std::string language = m_settings.value("language");
+    int chosen = 0;                                                 // unknown: as in the system
+    for (size_t i = 0; i < languages().size(); i++) if (languages()[i].code() == language) chosen = int(i) + 1;
+    setLanguage(chosen);
 }
 
 bool App::has(int id) const
@@ -63,21 +58,22 @@ void App::setLayout(int layout)
     if (m_statistics) m_window.closeStatistics();
     m_statistics = false;
     core_set_layout(layout);
-    if (layout == LAYOUT_CONVERSION) m_units.fill(m_russian);
+    if (layout == LAYOUT_CONVERSION) m_units.fill(*m_lang);
     buildPage();
 }
 
 // Keeps the number, the mode and the open windows
-void App::setLanguage(Language language)
+void App::setLanguage(int language)
 {
     const bool statistics = m_statistics;
     if (statistics) m_window.closeStatistics();           // the collected numbers stay in core/
     m_statistics = false;
 
     m_language = language;
-    m_russian = language == Language::System ? m_system.russian : language == Language::Russian;
-    core_set_error_text(resourceText(IDS_MATH_ERROR, m_russian).c_str());
-    if (core_layout() == LAYOUT_CONVERSION) m_units.translate(m_russian);
+    m_lang = language ? &languages()[size_t(language) - 1] : findLanguage(m_system.language);
+    if (!m_lang) m_lang = findLanguage("en");
+    core_set_error_text((*m_lang)("error").c_str());
+    if (core_layout() == LAYOUT_CONVERSION) m_units.translate(*m_lang);
     buildPage();
     if (statistics) { openStatistics(); refresh(); }
     m_window.focusKeys();
@@ -98,10 +94,8 @@ void App::setScale(int scale)
     m_settings.setValue("scale", std::to_string(scales[scale]));
     refresh();
     if (scale == m_startScale) return;
-    if (m_russian ? m_window.ask("Calc32", "Масштаб применится после перезапуска.\n"
-                                           "Число на табло, память, журнал и статистика не сохранятся.", "Перезапустить сейчас", "Позже")
-                  : m_window.ask("Calc32", "The new scale takes effect after a restart.\n"
-                                           "The number, the memory, the history and the statistics will not be kept.", "Restart now", "Later"))
+    const Language &lang = *m_lang;
+    if (m_window.ask("Calc32", lang("restart.question"), lang("restart.now"), lang("restart.later")))
         m_window.restart();
 }
 
@@ -116,10 +110,10 @@ void App::togglePart(bool &shown, const char *key)
 // Creates the controls of the current mode; does not touch the calculation
 void App::buildPage()
 {
-    m_page = mainPage(core_layout(), m_russian, m_history, m_expression, m_bits);
+    m_page = mainPage(core_layout(), *m_lang, m_history, m_expression, m_bits);
     m_window.buildForm(Form::Main, m_page);
     m_decimalMenu = core_checked(IDC_RADIO_DEC);
-    m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, m_russian));
+    m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, *m_lang));
     refresh();
 }
 
@@ -128,7 +122,7 @@ void App::buildPage()
 void App::refresh()
 {
     const bool decimal = core_checked(IDC_RADIO_DEC);
-    if (decimal != m_decimalMenu) m_window.buildMenu(menuBar(core_layout(), m_decimalMenu = decimal, m_russian));
+    if (decimal != m_decimalMenu) m_window.buildMenu(menuBar(core_layout(), m_decimalMenu = decimal, *m_lang));
     m_window.showState(state());
 }
 
@@ -187,7 +181,7 @@ State App::state() const
     s[IDM_BITS].checked            = m_bits;
     for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < constantCount; i++) s[IDM_CONSTANT_FIRST + i].enabled = core_enabled(IDC_BUTTON_PI);
-    for (int i = 0; i < 3; i++)          s[IDM_LANGUAGE_FIRST + i].checked = i == int(m_language);
+    for (int i = 0; i <= int(languages().size()); i++) s[IDM_LANGUAGE_FIRST + i].checked = i == m_language;
     for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
 
     if (m_statistics) {
@@ -223,9 +217,10 @@ void App::command(int id)
         refresh();
         return;
     }
-    if (id >= IDM_LANGUAGE_FIRST && id < IDM_LANGUAGE_FIRST + 3) {
-        m_settings.setValue("language", languageKeys[id - IDM_LANGUAGE_FIRST]);
-        setLanguage(Language(id - IDM_LANGUAGE_FIRST));
+    if (id >= IDM_LANGUAGE_FIRST && id <= IDM_LANGUAGE_FIRST + int(languages().size())) {
+        const int language = id - IDM_LANGUAGE_FIRST;
+        m_settings.setValue("language", language ? languages()[size_t(language) - 1].code() : "system");
+        setLanguage(language);
         return;
     }
     switch (id) {
@@ -239,12 +234,9 @@ void App::command(int id)
     case IDC_BUTTON_CLEAR_HISTORY: core_history_clear(); break;
     case IDM_EDIT_COPY:       copy(); return;                       // keep the selection
     case IDM_EDIT_PASTE:      core_paste(m_clipboard.text().c_str(), hasControl, this); break;
-    case IDM_HELP_ABOUT: {
-        std::string text = aboutText(m_russian);
-        text.replace(text.find("%1"), 2, m_system.toolkit);
-        m_window.showAbout("Calc32", CALC_VERSION, text);
+    case IDM_HELP_ABOUT:
+        m_window.showAbout("Calc32", CALC_VERSION, aboutText(*m_lang, m_system.toolkit));
         return;
-    }
     case IDC_BUTTON_CONVERT:
         core_convert(m_units.chosen(Units::Category), m_units.chosen(Units::From), m_units.chosen(Units::To));
         m_window.focusKeys();
@@ -260,7 +252,8 @@ void App::command(int id)
 
 bool App::key(const KeyPress &press)
 {
-    const int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
+    int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
+    if (!press.letter.empty() && core_checked(IDC_RADIO_HEX)) ch = hexDigit(press.letter, *m_lang);
     if (press.ctrl && (ch == 'H' || ch == 'E' || ch == 'B')) {
         if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : ch == 'E' ? IDM_EXPRESSION : IDM_BITS);
         return true;
@@ -300,7 +293,7 @@ void App::openStatistics()
 {
     m_statistics = true;
     core_stat_open(1);
-    m_window.buildForm(Form::Statistics, statisticsPage(m_russian));
+    m_window.buildForm(Form::Statistics, statisticsPage(*m_lang));
 }
 
 bool App::statisticsCommand(int id)

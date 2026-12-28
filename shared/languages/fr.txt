@@ -1,0 +1,325 @@
+# The language
+language = Français
+
+# Menus; & is before the letter for Alt
+menu.edit = É&dition
+menu.copy = &Copier
+menu.paste = C&oller
+menu.view = &Affichage
+menu.standard = &Standard
+menu.scientific = S&cientifique
+menu.conversion = Con&version
+menu.hex = &Hexadécimal
+menu.dec = &Décimal
+menu.oct = &Octal
+menu.bin = &Binaire
+menu.degrees = D&egrés
+menu.radians = &Radians
+menu.gradians = &Grades
+menu.qword = &Q-mot
+menu.dword = D-mo&t
+menu.word = &Mot
+menu.byte = Oct&et
+menu.group = Grouper les ch&iffres
+menu.constants = &Constantes
+menu.options = &Options
+menu.theme = &Thème
+menu.language = &Langue
+menu.system = Comme le système
+menu.scale = É&chelle
+menu.history = &Historique
+menu.expression = Ligne d'&expression
+menu.bits = &Bits du nombre
+menu.help = A&ide
+menu.about = À &propos de Calc32
+
+# Themes
+theme.light = Clair
+theme.dark = Sombre
+theme.classic = Classique
+
+# The window; there is little room
+button.back = Retour
+size.qword = Q-mot
+size.dword = D-mot
+size.word = Mot
+size.byte = Octet
+angle.degrees = Degrés
+angle.radians = Radians
+angle.gradians = Grades
+convert.button = Convertir
+convert.category = Catégorie :
+convert.from = Convertir de :
+convert.to = Convertir en :
+statistics = Statistiques
+history.clear = Effacer l'historique
+bit = Bit
+error = Erreur
+
+# Messages; \n begins a new line
+restart.question = La nouvelle échelle s'appliquera après un redémarrage.\nLe nombre, la mémoire, l'historique et les statistiques ne seront pas conservés.
+restart.now = Redémarrer maintenant
+restart.later = Plus tard
+about.1 = Calculatrice classique dans le style de Windows XP
+about.2 = Basée sur ReactOS Calc, © Carlo Bramini.
+about.3 = Arithmétique : Ratpack, © Microsoft, licence MIT.
+about.4 = Licence GNU LGPL 2.1 ou ultérieure.
+about.5 = Sans lien avec Microsoft ni ReactOS, et non approuvée par eux.
+
+# Constants
+constant.mathematics = Mathématiques
+constant.pi = Pi
+constant.euler = Nombre d'Euler
+constant.golden = Nombre d'or
+constant.electromagnetism = Électromagnétisme
+constant.light = Vitesse de la lumière
+constant.charge = Charge élémentaire
+constant.impedance = Impédance du vide
+constant.permeability = Perméabilité du vide
+constant.permittivity = Permittivité du vide
+constant.particles = Particules élémentaires
+constant.planck = Constante de Planck
+constant.fine-structure = Constante de structure fine
+constant.thermodynamics = Thermodynamique
+constant.boltzmann = Constante de Boltzmann
+constant.mass = Unité de masse atomique
+constant.gas = Constante des gaz parfaits
+constant.stefan-boltzmann = Constante de Stefan-Boltzmann
+constant.avogadro = Nombre d'Avogadro
+constant.gravitation = Gravitation
+constant.gravitational = Constante gravitationnelle
+constant.gravity = Pesanteur terrestre
+
+# Unit conversion
+category.angle = Angle
+category.area = Superficie
+category.consumption = Consommation (moteurs)
+category.energy = Énergie
+category.length = Longueur
+category.power = Puissance
+category.pressure = Pression
+category.temperature = Température
+category.time = Temps
+category.velocity = Vitesse
+category.volume = Volume
+category.weight = Poids
+
+# Units: angle
+unit.angle.arcminutes = Minutes d'arc
+unit.angle.arcseconds = Secondes d'arc
+unit.angle.degrees = Degrés
+unit.angle.gradians = Grades
+unit.angle.radians = Radians
+
+# Units: area
+unit.area.acres = Acres
+unit.area.acres-brazil = Acres (Brésil)
+unit.area.acres-france = Acres (France)
+unit.area.acres-scots = Acres (Écosse)
+unit.area.acres-us = Acres (US)
+unit.area.ares = Ares
+unit.area.chou = Chou
+unit.area.danbo = Danbo
+unit.area.hectares = Hectares
+unit.area.jeongbo = Jeongbo
+unit.area.morgen-hungary = Morgen (Hongrie)
+unit.area.mu = Mu
+unit.area.ping = Ping
+unit.area.pyeong = Pyeong
+unit.area.pyeongbangja = Pyeongbangja
+unit.area.rai = Rai
+unit.area.se = Se
+unit.area.square-centimeters = Centimètres carrés
+unit.area.square-chr = Chr carrés
+unit.area.square-fathoms = Brasses carrées
+unit.area.square-fathoms-hungary = Brasses carrées (Hongrie)
+unit.area.square-feet = Pieds carrés
+unit.area.square-inches = Pouces carrés
+unit.area.square-kilometers = Kilomètres carrés
+unit.area.square-lar = Lar carrés
+unit.area.square-meter = Mètres carrés
+unit.area.square-miles = Milles carrés
+unit.area.square-millimeters = Millimètres carrés
+unit.area.square-shaku = Shaku carrés
+unit.area.square-tsuen = Tsuen carrés
+unit.area.square-va = Va carrés
+unit.area.square-yard = Yards carrés
+unit.area.tan = Tan
+unit.area.tsubo = Tsubo
+
+# Units: consumption (engines)
+unit.consumption.km-per-l = Kilomètres/litre
+unit.consumption.l-per-100-km = Litres/100 kilomètres
+unit.consumption.miles-gallon-uk = Milles/gallon (RU)
+unit.consumption.miles-gallon-us = Milles/gallon (US)
+
+# Units: energy
+unit.energy.15-c-calories = Calories à 15 °C
+unit.energy.btus = British Thermal Units (BTU)
+unit.energy.ergs = Ergs
+unit.energy.evs = Électronvolts
+unit.energy.foot-pounds = Pieds-livres
+unit.energy.it-calories = Calories internationales (IT)
+unit.energy.it-kilocalories = Kilocalories internationales (IT)
+unit.energy.joules = Joules
+unit.energy.kilojoules = Kilojoules
+unit.energy.kilowatt-hours = Kilowattheures
+unit.energy.nutrition-calories = Calories alimentaires (kcal)
+unit.energy.th-calories = Calories thermochimiques
+
+# Units: lengths
+unit.length.angstroms = Angströms
+unit.length.astronomical-units = Unités astronomiques
+unit.length.barleycorns = Barleycorns
+unit.length.centimeters = Centimètres
+unit.length.chains-uk = Chaînes (RU)
+unit.length.chi = Chi
+unit.length.chou = Chou
+unit.length.chr = Chr
+unit.length.cun = Cun
+unit.length.fathoms = Brasses
+unit.length.fathoms-hungary = Brasses (Hongrie)
+unit.length.feet = Pieds
+unit.length.furlongs = Furlongs
+unit.length.gan = Gan
+unit.length.hands = Hands
+unit.length.hunh = Hunh
+unit.length.inches = Pouces
+unit.length.ja = Ja
+unit.length.jeong = Jeong
+unit.length.kabiet = Kabiet
+unit.length.ken = Ken
+unit.length.keub = Keub
+unit.length.kilometers = Kilomètres
+unit.length.lar = Lar
+unit.length.light-years = Années-lumière
+unit.length.links-uk = Links (RU)
+unit.length.meters = Mètres
+unit.length.microns = Micromètres
+unit.length.miles = Milles
+unit.length.millimeters = Millimètres
+unit.length.nautical-miles = Milles marins
+unit.length.nieu = Nieu
+unit.length.parsecs = Parsecs
+unit.length.picas = Picas
+unit.length.ri-japan = Ri (Japon)
+unit.length.ri-korea = Ri (Corée)
+unit.length.rods = Rods
+unit.length.sawk = Sawk
+unit.length.sen = Sen
+unit.length.shaku = Shaku
+unit.length.span = Span
+unit.length.sun = Sun
+unit.length.tsuen = Tsuen
+unit.length.va = Va
+unit.length.yards = Yards
+unit.length.yote = Yote
+unit.length.zhang = Zhang
+
+# Units: power
+unit.power.btus-per-minute = BTU par minute
+unit.power.fps-per-minute = Pieds-livres par minute
+unit.power.horsepower = Chevaux-vapeur britanniques (hp)
+unit.power.kilowatts = Kilowatts
+unit.power.megawatts = Mégawatts
+unit.power.watts = Watts
+
+# Units: pressure
+unit.pressure.atmospheres = Atmosphères
+unit.pressure.bars = Bars
+unit.pressure.hectopascals = Hectopascals
+unit.pressure.kilopascals = Kilopascals
+unit.pressure.mm-of-mercury = Millimètres de mercure
+unit.pressure.pascals = Pascals
+unit.pressure.psi = Livres-force par pouce carré (psi)
+
+# Units: temperature
+unit.temperature.celsius = Celsius
+unit.temperature.fahrenheit = Fahrenheit
+unit.temperature.kelvin = Kelvin
+unit.temperature.rankine = Rankine
+
+# Units: time
+unit.time.days = Jours
+unit.time.hours = Heures
+unit.time.nanoseconds = Nanosecondes
+unit.time.microseconds = Microsecondes
+unit.time.milliseconds = Millisecondes
+unit.time.minutes = Minutes
+unit.time.seconds = Secondes
+unit.time.weeks = Semaines
+unit.time.years = Années
+
+# Units: velocity
+unit.velocity.cms-second = Centimètres/seconde
+unit.velocity.feet-hour = Pieds/heure
+unit.velocity.feet-second = Pieds/seconde
+unit.velocity.kilometers-hour = Kilomètres/heure
+unit.velocity.knots = Nœuds
+unit.velocity.mach = Mach
+unit.velocity.meters-second = Mètres/seconde
+unit.velocity.miles-hour = Milles/heure
+
+# Units: volume
+unit.volume.barrels-uk = Barils (RU)
+unit.volume.barrels-oil = Barils de pétrole
+unit.volume.bun = Bun
+unit.volume.bushels-uk = Boisseaux (RU)
+unit.volume.bushels-us = Boisseaux (US)
+unit.volume.cubic-centimeters = Centimètres cubes
+unit.volume.cubic-feet = Pieds cubes
+unit.volume.cubic-inches = Pouces cubes
+unit.volume.cubic-meters = Mètres cubes
+unit.volume.cubic-yards = Yards cubes
+unit.volume.doe = Doe
+unit.volume.fluid-ounces-uk = Onces liquides (RU)
+unit.volume.fluid-ounces-us = Onces liquides (US)
+unit.volume.gallons-uk = Gallons (RU)
+unit.volume.gallons-dry-us = Gallons secs (US)
+unit.volume.gallons-liquid-us = Gallons liquides (US)
+unit.volume.gou = Gou
+unit.volume.hop = Hop
+unit.volume.icce = Icce
+unit.volume.kwian = Kwian
+unit.volume.liters = Litres
+unit.volume.mal = Mal
+unit.volume.milliliters = Millilitres
+unit.volume.pints-uk = Pintes (RU)
+unit.volume.pints-dry-us = Pintes sèches (US)
+unit.volume.pints-liquid-us = Pintes liquides (US)
+unit.volume.quarts-uk = Quarts (RU)
+unit.volume.quarts-dry-us = Quarts secs (US)
+unit.volume.quarts-liquid-us = Quarts liquides (US)
+unit.volume.seki = Seki
+unit.volume.syou = Syou
+unit.volume.tananloung = Tananloung
+unit.volume.tang = Tang
+unit.volume.to = To
+
+# Units: weights
+unit.weight.baht = Baht
+unit.weight.carats = Carats
+unit.weight.chung = Chung
+unit.weight.don = Don
+unit.weight.geun = Geun
+unit.weight.grams = Grammes
+unit.weight.gwan = Gwan
+unit.weight.harb = Harb
+unit.weight.jin-china = Jin (Chine)
+unit.weight.jin-taiwan = Jin (Taïwan)
+unit.weight.kan = Kan
+unit.weight.kilograms = Kilogrammes
+unit.weight.kin = Kin
+unit.weight.liang-china = Liang (Chine)
+unit.weight.liang-taiwan = Liang (Taïwan)
+unit.weight.monme = Monme
+unit.weight.ounces-avoirdupois = Onces (avoirdupois)
+unit.weight.ounces-troy = Onces troy
+unit.weight.pounds = Livres
+unit.weight.quintal-metric = Quintaux (métriques)
+unit.weight.saloung = Saloung
+unit.weight.stones = Stones
+unit.weight.tamlung = Tamlung
+unit.weight.tonnes = Tonnes
+unit.weight.tons-uk = Tonnes longues (RU)
+unit.weight.tons-us = Tonnes courtes (US)

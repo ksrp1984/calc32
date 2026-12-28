@@ -5,12 +5,13 @@
 #include "conv_table.h"
 #include "keys.h"
 #include "layout.h"
+#include "units.h"
 #include <cmath>
 #include <set>
 #include <stdexcept>
 #include <vector>
 
-using calc32::resourceText;
+static std::string text(int ids, bool russian) { return calc32::unitName(ids, *calc32::findLanguage(russian ? "ru" : "en")); }
 
 static const double PI = 3.14159265358979323846, YARD = 0.9144, FOOT = YARD / 3, INCH = FOOT / 12, POUND = 0.45359237,
     GRAVITY = 9.80665, US_GALLON = 231 * INCH * INCH * INCH * 1000, UK_GALLON = 4.54609, SHAKU = 10.0 / 33,
@@ -141,8 +142,8 @@ static int count(int category)
     return n;
 }
 
-static std::string name(int category, int n, bool russian = false) { return resourceText(int(conv_table[category].items[n].unit), russian); }
-static std::string title(int category, bool russian = false) { return resourceText(int(conv_table[category].category), russian); }
+static std::string name(int category, int n, bool russian = false) { return text(int(conv_table[category].items[n].unit), russian); }
+static std::string title(int category, bool russian = false) { return text(int(conv_table[category].category), russian); }
 
 static const Category &definitions(int category)
 {
@@ -178,6 +179,24 @@ TEST_CASE("the names of the units")
         CHECK(russian.size() == english.size());
         CHECK(int(english.size()) == count(c));
     }
+}
+
+// In the lists of every language: no two units with the same name, and "Énergie" is not after "Volume"
+TEST_CASE("the units in every language")
+{
+    for (const calc32::Language &l : calc32::languages()) for (int c = 0; c < int(conv_table_len); c++) {
+        std::set<std::string> names;
+        for (int n = 0; n < count(c); n++) names.insert(calc32::unitName(int(conv_table[c].items[n].unit), l));
+        INFO(l.code() << ", " << title(c));
+        CHECK(int(names.size()) == count(c));
+        CHECK_FALSE(names.count(""));
+        for (const std::string &n : names) CHECK(n.find("unit.") == std::string::npos);
+    }
+    CHECK(calc32::unitName(-1, calc32::languages()[0]) == "");
+    calc32::Units units;
+    units.fill(*calc32::findLanguage("fr"));
+    CHECK(units.list(calc32::Units::Category).names == std::vector<std::string> { "Angle", "Consommation (moteurs)", "Énergie", "Longueur", "Poids",
+        "Pression", "Puissance", "Superficie", "Température", "Temps", "Vitesse", "Volume" });
 }
 
 TEST_CASE("every unit has the right size")

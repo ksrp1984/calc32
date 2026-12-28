@@ -59,6 +59,7 @@ struct Theme {
 struct KeyPress {
     int  key = 0;                               // CORE_KEY_* or 0
     char ch = 0;                                // the typed ASCII character; with Ctrl: the letter
+    std::string letter;                         // a typed letter that is not ASCII, in capitals; without Ctrl
     bool ctrl = false;
     bool repeat = false;                        // the key is being held down
 };
@@ -113,7 +114,7 @@ public:
 // Facts about the system the program runs on
 struct System {
     std::string decimal, group;                 // separators in numbers
-    bool russian;                               // the interface language of the system
+    std::string language;                       // of the interface of the system: "ru" or "ru_RU"
     std::string toolkit;                        // name and version, for the About window
 };
 

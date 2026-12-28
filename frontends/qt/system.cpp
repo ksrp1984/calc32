@@ -19,7 +19,7 @@ calc32::System qtSystem()
 {
     const QLocale locale;
     return { QString(locale.decimalPoint()).toStdString(), QString(locale.groupSeparator()).toStdString(),
-             QLocale::system().language() == QLocale::Russian, std::string("Qt ") + qVersion() };
+             QLocale::system().name().toStdString(), std::string("Qt ") + qVersion() };
 }
 
 QByteArray scaleFactor(const QByteArray &outer, int percent)

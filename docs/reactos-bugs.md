@@ -51,7 +51,7 @@ The last two come from the limits of `double` rather than from a mistake in the 
 Rounded or old values replaced by the exact ones: astronomical unit, parsec, electronvolt, BTU, psi, millimeter of mercury,
 cubic foot and yard, US bushel, oil barrel, foot per hour, danbo, jeongbo.
 
-Some names were wrong, too; `tools/gen_resources.py` corrects them. "Centimeters/hour" was a centimeter per second. In Russian the se
+Some names were wrong, too; those in `shared/languages` are correct. "Centimeters/hour" was a centimeter per second. In Russian the se
 was called "хэйхо сяку", which is a square shaku, a unit 1080 times smaller; a "лошадиная сила" is metric, 735.5 W, while this one is
 British, 745.7 W; and most Japanese and Korean measures were misspelled.
 

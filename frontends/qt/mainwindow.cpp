@@ -464,7 +464,10 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
         press.ctrl = e->modifiers() & Qt::ControlModifier;
         if (k >= Qt::Key_F2 && k <= Qt::Key_F12) press.key = CORE_KEY_F2 + (k - Qt::Key_F2);
         else if (press.ctrl && k >= Qt::Key_A && k <= Qt::Key_Z) press.ch = char('A' + (k - Qt::Key_A));
-        else if (!press.ctrl && e->text().size() == 1 && e->text().at(0).unicode() < 128) press.ch = e->text().at(0).toLatin1();
+        else if (!press.ctrl && e->text().size() == 1) {
+            if (e->text().at(0).unicode() < 128) press.ch = e->text().at(0).toLatin1();
+            else                                 press.letter = e->text().toUpper().toStdString();
+        }
     }
     if (!m_events->key(press)) QMainWindow::keyPressEvent(e);
 }

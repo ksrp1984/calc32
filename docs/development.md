@@ -8,7 +8,8 @@
 | `shared/engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
 | `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
-| `shared/app/` | Behaviour of the window without a window library; `resources.inc` is generated from the ReactOS `lang/*.rc` files by `tools/gen_resources.py`, which also corrects them |
+| `shared/app/` | Behaviour of the window without a window library; `resources.inc` has the pages of ReactOS Calc |
+| `shared/languages/` | The languages of the interface, one file each |
 | `frontends/qt/` | The Qt frontend: draws what `shared/app` tells it and reports what the user does |
 | `tests/`, `tools/` | Tests; `tests/reactos-engine/` holds the original `double` engine for comparison, with a stand-in for `windows.h` |
 
@@ -26,7 +27,7 @@ CI runs its tests on Linux (GCC), Windows (MSVC) and macOS (Clang, ARM).
 | `Events` | `App` | a button, a key, a menu item, a closed window |
 
 `App` decides what every button, key and menu item does and what is shown afterwards; `Units` keeps the lists of the unit
-conversion; `layout.cpp` makes pages and menus from the ReactOS resources. A frontend contains no such decisions.
+conversion; `layout.cpp` makes pages and menus from the ReactOS resources and the texts of `Language`. A frontend contains no such decisions.
 `frontends/qt/main.cpp` connects the parts. The calculation in `shared/core/` is global, so there is one calculator per process.
 
 Numbers are stored as fractions with 32-digit precision, up to 9.99e+9999. `1/3*3` is exactly 1. Functions have to round:
@@ -128,6 +129,19 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 Memory checks: `cmake -S . -B build-asan -DSANITIZE=ON`.
 Window screenshots: `mkdir -p shots; SCREENSHOTS=$PWD/shots QT_QPA_PLATFORM=offscreen ./test_ui`.
 Live comparison with the original under Wine: see `tools/build-oracle.sh`.
+
+## A new language
+
+1. Copy `shared/languages/en.txt` to a file with the code of the language: `de.txt`, or `pt_BR.txt` for one country. UTF-8.
+2. Translate what is to the right of `=`. `language` is the name in the menu. `&` stands before the letter for Alt; no two items of a menu
+   may have the same one. A line that is left out is shown in English.
+3. If the keyboards of this language are not Latin, add the letters at the places of A to F, in capitals: `hex = Ф И С В У А`. They type these
+   digits in Hex, whatever the language of the interface is.
+4. Build. The language is in `Options -> Language`, and is chosen by itself if the system has it.
+5. Run the tests. They go through all languages and report missing texts, access keys that are used twice, two units with the same name and texts that
+   are too long for their place.
+
+The names of the program in the menu of the desktop are in `res/calc32.desktop`.
 
 ## Installed directories
 

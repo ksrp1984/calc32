@@ -1,5 +1,6 @@
 // Pages, menus and texts of the calculator, made from the ReactOS resources
 #pragma once
+#include "language.h"
 #include "window.h"
 
 namespace calc32 {
@@ -14,10 +15,10 @@ const int scaleCount = int(sizeof(scales) / sizeof(scales[0]));
 int scaleFromKey(const std::string &key);                            // index into scales; unknown -> 0
 
 // history: with the panel on the right; expression: with the line above the number; bits: with the bits of the number below it
-Page mainPage(int layout, bool russian, bool history, bool expression, bool bits);
-Page statisticsPage(bool russian);
-std::vector<Menu> menuBar(int layout, bool decimal, bool russian);
-std::string resourceText(int ids, bool russian);                    // IDS_*
-std::string aboutText(bool russian);                                // %1 is replaced with the name of the window library
+Page mainPage(int layout, const Language &lang, bool history, bool expression, bool bits);
+Page statisticsPage(const Language &lang);
+std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang);
+std::string unitName(int ids, const Language &lang);                // IDS_* of a unit or a category in conv_table
+std::string aboutText(const Language &lang, const std::string &toolkit);
 
 } // namespace calc32

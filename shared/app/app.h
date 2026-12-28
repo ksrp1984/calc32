@@ -21,11 +21,8 @@ public:
     void closed(Form form) override;
 
 private:
-    enum class Language { System, Russian, English };   // of the interface; the number format always follows the system
-    static Language languageFromKey(const std::string &key);
-
     void setLayout(int layout);
-    void setLanguage(Language language);
+    void setLanguage(int language);
     void setTheme(int theme);
     void setScale(int scale);
     void togglePart(bool &shown, const char *key);
@@ -44,11 +41,11 @@ private:
     const System m_system;
     Page     m_page;
     Units    m_units;
-    Language m_language = Language::System;
+    int  m_language = 0;                                // chosen: 0 as in the system, 1 the first of languages()
+    const Language *m_lang;                             // of the interface; the number format always follows the system
     int  m_theme = 0;
     int  m_scale = 0;                                   // chosen: index into scales
     int  m_startScale = 0;                              // the window has this one until a restart
-    bool m_russian = false;
     bool m_decimalMenu = true;                          // the menu was built for Dec
     bool m_canPaste = true;
     bool m_history = false;                             // the history panel is open

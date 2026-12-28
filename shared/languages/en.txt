@@ -1,0 +1,325 @@
+# The language
+language = English
+
+# Menus; & is before the letter for Alt
+menu.edit = &Edit
+menu.copy = &Copy
+menu.paste = &Paste
+menu.view = &View
+menu.standard = S&tandard
+menu.scientific = &Scientific
+menu.conversion = &Conversion
+menu.hex = &Hex
+menu.dec = &Decimal
+menu.oct = &Octal
+menu.bin = &Binary
+menu.degrees = D&egrees
+menu.radians = &Radians
+menu.gradians = &Gradians
+menu.qword = &Qword
+menu.dword = Dwo&rd
+menu.word = &Word
+menu.byte = B&yte
+menu.group = Group d&igits
+menu.constants = &Constants
+menu.options = &Options
+menu.theme = &Theme
+menu.language = &Language
+menu.system = Same as system
+menu.scale = &Scale
+menu.history = &History
+menu.expression = &Expression line
+menu.bits = &Bits of the number
+menu.help = &Help
+menu.about = &About Calc32
+
+# Themes
+theme.light = Light
+theme.dark = Dark
+theme.classic = Classic
+
+# The window; there is little room
+button.back = Back
+size.qword = Qword
+size.dword = Dword
+size.word = Word
+size.byte = Byte
+angle.degrees = Degrees
+angle.radians = Radians
+angle.gradians = Gradians
+convert.button = Convert
+convert.category = Category:
+convert.from = Convert from:
+convert.to = Convert to:
+statistics = Statistics box
+history.clear = Clear history
+bit = Bit
+error = Error
+
+# Messages; \n begins a new line
+restart.question = The new scale takes effect after a restart.\nThe number, the memory, the history and the statistics will not be kept.
+restart.now = Restart now
+restart.later = Later
+about.1 = Classic calculator in the style of Windows XP
+about.2 = Based on ReactOS Calc, © Carlo Bramini.
+about.3 = Arithmetic: Ratpack, © Microsoft, MIT License.
+about.4 = GNU LGPL 2.1 or later.
+about.5 = Not affiliated with or endorsed by Microsoft or ReactOS.
+
+# Constants
+constant.mathematics = Mathematics
+constant.pi = Pi
+constant.euler = Euler's number
+constant.golden = Golden ratio
+constant.electromagnetism = Electromagnetism
+constant.light = Speed of light
+constant.charge = Elementary charge
+constant.impedance = Impedance of vacuum
+constant.permeability = Permeability of vacuum
+constant.permittivity = Permittivity of vacuum
+constant.particles = Elementary particles
+constant.planck = Planck constant
+constant.fine-structure = Fine-structure constant
+constant.thermodynamics = Thermodynamics
+constant.boltzmann = Boltzmann constant
+constant.mass = Atomic mass unit
+constant.gas = Molar gas constant
+constant.stefan-boltzmann = Stefan-Boltzmann constant
+constant.avogadro = Avogadro constant
+constant.gravitation = Gravitation
+constant.gravitational = Gravitational constant
+constant.gravity = Gravity of Earth
+
+# Unit conversion
+category.angle = Angle
+category.area = Area
+category.consumption = Consumption (engines)
+category.energy = Energy
+category.length = Lengths
+category.power = Power
+category.pressure = Pressure
+category.temperature = Temperature
+category.time = Time
+category.velocity = Velocity
+category.volume = Volume
+category.weight = Weights
+
+# Units: angle
+unit.angle.arcminutes = Minute of arc
+unit.angle.arcseconds = Second of arc
+unit.angle.degrees = Degrees
+unit.angle.gradians = Gradians
+unit.angle.radians = Radians
+
+# Units: area
+unit.area.acres = Acres
+unit.area.acres-brazil = Acres (Brazil)
+unit.area.acres-france = Acres (France)
+unit.area.acres-scots = Acres (Scots)
+unit.area.acres-us = Acres (US)
+unit.area.ares = Ares
+unit.area.chou = Chou
+unit.area.danbo = Danbo
+unit.area.hectares = Hectares
+unit.area.jeongbo = Jeongbo
+unit.area.morgen-hungary = Morgen (Hungary)
+unit.area.mu = Mu
+unit.area.ping = Ping
+unit.area.pyeong = Pyeong
+unit.area.pyeongbangja = Pyeongbangja
+unit.area.rai = Rai
+unit.area.se = Se
+unit.area.square-centimeters = Square centimeters
+unit.area.square-chr = Square chr
+unit.area.square-fathoms = Square fathoms
+unit.area.square-fathoms-hungary = Square fathoms (Hungary)
+unit.area.square-feet = Square feet
+unit.area.square-inches = Square inches
+unit.area.square-kilometers = Square kilometers
+unit.area.square-lar = Square lar
+unit.area.square-meter = Square meter
+unit.area.square-miles = Square miles
+unit.area.square-millimeters = Square millimeters
+unit.area.square-shaku = Square shaku
+unit.area.square-tsuen = Square tsuen
+unit.area.square-va = Square va
+unit.area.square-yard = Square yard
+unit.area.tan = Tan
+unit.area.tsubo = Tsubo
+
+# Units: consumption (engines)
+unit.consumption.km-per-l = Kilometer/liter
+unit.consumption.l-per-100-km = Liters/100 kilometers
+unit.consumption.miles-gallon-uk = Miles/gallon (UK)
+unit.consumption.miles-gallon-us = Miles/gallon (US)
+
+# Units: energy
+unit.energy.15-c-calories = 15 °C calories
+unit.energy.btus = British Thermal Units
+unit.energy.ergs = Ergs
+unit.energy.evs = Electron-Volts
+unit.energy.foot-pounds = Foot-Pounds
+unit.energy.it-calories = International Table calories
+unit.energy.it-kilocalories = International Table kilocalories
+unit.energy.joules = Joules
+unit.energy.kilojoules = Kilojoules
+unit.energy.kilowatt-hours = Kilowatt hours
+unit.energy.nutrition-calories = Nutrition calories
+unit.energy.th-calories = Thermochemical calorie
+
+# Units: lengths
+unit.length.angstroms = Ångströms
+unit.length.astronomical-units = Astronomical units
+unit.length.barleycorns = Barleycorns
+unit.length.centimeters = Centimeters
+unit.length.chains-uk = Chains (UK)
+unit.length.chi = Chi
+unit.length.chou = Chou
+unit.length.chr = Chr
+unit.length.cun = Cun
+unit.length.fathoms = Fathoms
+unit.length.fathoms-hungary = Fathoms (Hungary)
+unit.length.feet = Feet
+unit.length.furlongs = Furlongs
+unit.length.gan = Gan
+unit.length.hands = Hands
+unit.length.hunh = Hunh
+unit.length.inches = Inches
+unit.length.ja = Ja
+unit.length.jeong = Jeong
+unit.length.kabiet = Kabiet
+unit.length.ken = Ken
+unit.length.keub = Keub
+unit.length.kilometers = Kilometers
+unit.length.lar = Lar
+unit.length.light-years = Light years
+unit.length.links-uk = Links (UK)
+unit.length.meters = Meters
+unit.length.microns = Microns
+unit.length.miles = Miles
+unit.length.millimeters = Millimeters
+unit.length.nautical-miles = Nautical miles
+unit.length.nieu = Nieu
+unit.length.parsecs = Parsecs
+unit.length.picas = Picas
+unit.length.ri-japan = Ri (Japan)
+unit.length.ri-korea = Ri (Korea)
+unit.length.rods = Rods
+unit.length.sawk = Sawk
+unit.length.sen = Sen
+unit.length.shaku = Shaku
+unit.length.span = Span
+unit.length.sun = Sun
+unit.length.tsuen = Tsuen
+unit.length.va = Va
+unit.length.yards = Yards
+unit.length.yote = Yote
+unit.length.zhang = Zhang
+
+# Units: power
+unit.power.btus-per-minute = British Thermal Units per minute
+unit.power.fps-per-minute = Foot-Pounds per minute
+unit.power.horsepower = Horsepower
+unit.power.kilowatts = Kilowatts
+unit.power.megawatts = Megawatts
+unit.power.watts = Watts
+
+# Units: pressure
+unit.pressure.atmospheres = Atmospheres
+unit.pressure.bars = Bars
+unit.pressure.hectopascals = Hectopascals
+unit.pressure.kilopascals = Kilopascals
+unit.pressure.mm-of-mercury = Millimeters of mercury
+unit.pressure.pascals = Pascals
+unit.pressure.psi = Pounds-force per square inch
+
+# Units: temperature
+unit.temperature.celsius = Celsius
+unit.temperature.fahrenheit = Fahrenheit
+unit.temperature.kelvin = Kelvin
+unit.temperature.rankine = Rankine
+
+# Units: time
+unit.time.days = Days
+unit.time.hours = Hours
+unit.time.nanoseconds = Nanoseconds
+unit.time.microseconds = Microseconds
+unit.time.milliseconds = Milliseconds
+unit.time.minutes = Minutes
+unit.time.seconds = Seconds
+unit.time.weeks = Weeks
+unit.time.years = Years
+
+# Units: velocity
+unit.velocity.cms-second = Centimeters/second
+unit.velocity.feet-hour = Feet/hour
+unit.velocity.feet-second = Feet/second
+unit.velocity.kilometers-hour = Kilometers/hour
+unit.velocity.knots = Knots
+unit.velocity.mach = Mach
+unit.velocity.meters-second = Meters/second
+unit.velocity.miles-hour = Miles/hour
+
+# Units: volume
+unit.volume.barrels-uk = Barrels (UK)
+unit.volume.barrels-oil = Barrels oil
+unit.volume.bun = Bun
+unit.volume.bushels-uk = Bushels (UK)
+unit.volume.bushels-us = Bushels (US)
+unit.volume.cubic-centimeters = Cubic centimeters
+unit.volume.cubic-feet = Cubic feet
+unit.volume.cubic-inches = Cubic inches
+unit.volume.cubic-meters = Cubic meters
+unit.volume.cubic-yards = Cubic yards
+unit.volume.doe = Doe
+unit.volume.fluid-ounces-uk = Fluid ounces (UK)
+unit.volume.fluid-ounces-us = Fluid ounces (US)
+unit.volume.gallons-uk = Gallons (UK)
+unit.volume.gallons-dry-us = Gallons, dry (US)
+unit.volume.gallons-liquid-us = Gallons, liquid (US)
+unit.volume.gou = Gou
+unit.volume.hop = Hop
+unit.volume.icce = Icce
+unit.volume.kwian = Kwian
+unit.volume.liters = Liters
+unit.volume.mal = Mal
+unit.volume.milliliters = Milliliters
+unit.volume.pints-uk = Pints (UK)
+unit.volume.pints-dry-us = Pints, dry (US)
+unit.volume.pints-liquid-us = Pints, liquid (US)
+unit.volume.quarts-uk = Quarts (UK)
+unit.volume.quarts-dry-us = Quarts, dry (US)
+unit.volume.quarts-liquid-us = Quarts, liquid (US)
+unit.volume.seki = Seki
+unit.volume.syou = Syou
+unit.volume.tananloung = Tananloung
+unit.volume.tang = Tang
+unit.volume.to = To
+
+# Units: weights
+unit.weight.baht = Baht
+unit.weight.carats = Carats
+unit.weight.chung = Chung
+unit.weight.don = Don
+unit.weight.geun = Geun
+unit.weight.grams = Grams
+unit.weight.gwan = Gwan
+unit.weight.harb = Harb
+unit.weight.jin-china = Jin (China)
+unit.weight.jin-taiwan = Jin (Taiwan)
+unit.weight.kan = Kan
+unit.weight.kilograms = Kilograms
+unit.weight.kin = Kin
+unit.weight.liang-china = Liang (China)
+unit.weight.liang-taiwan = Liang (Taiwan)
+unit.weight.monme = Monme
+unit.weight.ounces-avoirdupois = Ounces, avoirdupois
+unit.weight.ounces-troy = Ounces, troy
+unit.weight.pounds = Pounds
+unit.weight.quintal-metric = Quintal (metric)
+unit.weight.saloung = Saloung
+unit.weight.stones = Stones
+unit.weight.tamlung = Tamlung
+unit.weight.tonnes = Tonnes
+unit.weight.tons-uk = Tons (UK)
+unit.weight.tons-us = Tons (US)

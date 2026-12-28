@@ -4,7 +4,7 @@
 namespace calc32 {
 
 struct Constant {
-    const char *english, *russian;
+    const char *name;                                       // key of shared/languages
     const char *symbol;                                     // nullptr: the title of a submenu, its constants follow
     const char *value;                                      // nullptr: pi
 };

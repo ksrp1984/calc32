@@ -20,7 +20,8 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 * The 64 bits of the number below the display; a click flips one (`Options -> Bits of the number`, Ctrl+B)
 * Scale from 100% to 200% (`Options -> Scale`), on top of the scale of the system
 * Keyboard input; select and copy the whole number or any part of it
-* English and Russian interface, following the system or chosen in `Options -> Language`
+* English, French and Russian interface, following the system or chosen in `Options -> Language`; [one file](docs/development.md#a-new-language) adds another one
+* The digits A to F can also be typed on a Russian keyboard
 
 ## Installation
 

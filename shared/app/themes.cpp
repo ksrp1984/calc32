@@ -10,16 +10,11 @@ const Theme themes[] = {
 };
 const int themeCount = int(sizeof(themes) / sizeof(themes[0]));
 
-static const char *const titles[][2] = { { "Light", "Светлая" }, { "Dark", "Тёмная" }, { "Classic", "Классическая" } };
-static_assert(sizeof(titles) / sizeof(titles[0]) == sizeof(themes) / sizeof(themes[0]), "every theme needs a title");
-
 int themeFromKey(const std::string &key)
 {
     for (int i = 0; i < themeCount; i++)
         if (key == themes[i].key) return i;
     return 0;
 }
-
-const char *themeTitle(int theme, bool russian) { return titles[theme][russian]; }
 
 } // namespace calc32

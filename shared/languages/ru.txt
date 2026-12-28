@@ -1,0 +1,327 @@
+# The language
+language = Русский
+# The letters that this keyboard has at the places of A B C D E F; they type these digits in Hex
+hex = Ф И С В У А
+
+# Menus; & is before the letter for Alt
+menu.edit = &Правка
+menu.copy = &Копировать
+menu.paste = Вст&авить
+menu.view = В&ид
+menu.standard = &Обычный
+menu.scientific = &Инженерный
+menu.conversion = П&еревод величин
+menu.hex = &Шестнадцатеричный
+menu.dec = &Десятичный
+menu.oct = &Восьмеричный
+menu.bin = Двои&чный
+menu.degrees = &Градусы
+menu.radians = Радиа&ны
+menu.gradians = Гр&ады
+menu.qword = &8 байт
+menu.dword = &4 байт
+menu.word = &2 байт
+menu.byte = &1 байт
+menu.group = Группировать &цифры
+menu.constants = &Константы
+menu.options = П&араметры
+menu.theme = &Тема
+menu.language = &Язык
+menu.system = Как в системе
+menu.scale = &Масштаб
+menu.history = &Журнал
+menu.expression = &Строка выражения
+menu.bits = &Биты числа
+menu.help = &Справка
+menu.about = &О программе
+
+# Themes
+theme.light = Светлая
+theme.dark = Тёмная
+theme.classic = Классическая
+
+# The window; there is little room
+button.back = Back
+size.qword = 8 байт
+size.dword = 4 байт
+size.word = 2 байт
+size.byte = 1 байт
+angle.degrees = Градусы
+angle.radians = Радианы
+angle.gradians = Грады
+convert.button = Конвертировать
+convert.category = Категория:
+convert.from = Конвертировать из:
+convert.to = Конвертировать в:
+statistics = Статистика
+history.clear = Очистить журнал
+bit = Бит
+error = Ошибка
+
+# Messages; \n begins a new line
+restart.question = Масштаб применится после перезапуска.\nЧисло на табло, память, журнал и статистика не сохранятся.
+restart.now = Перезапустить сейчас
+restart.later = Позже
+about.1 = Классический калькулятор в стиле Windows XP
+about.2 = Основан на ReactOS Calc, © Carlo Bramini.
+about.3 = Точная арифметика: Ratpack, © Microsoft, лицензия MIT.
+about.4 = Лицензия GNU LGPL 2.1 или новее.
+about.5 = Не связан с Microsoft и ReactOS и не одобрен ими.
+
+# Constants
+constant.mathematics = Математика
+constant.pi = Число пи
+constant.euler = Число Эйлера
+constant.golden = Золотое сечение
+constant.electromagnetism = Электромагнетизм
+constant.light = Скорость света
+constant.charge = Элементарный заряд
+constant.impedance = Волновое сопротивление вакуума
+constant.permeability = Магнитная постоянная
+constant.permittivity = Электрическая постоянная
+constant.particles = Элементарные частицы
+constant.planck = Постоянная Планка
+constant.fine-structure = Постоянная тонкой структуры
+constant.thermodynamics = Термодинамика
+constant.boltzmann = Постоянная Больцмана
+constant.mass = Атомная единица массы
+constant.gas = Универсальная газовая постоянная
+constant.stefan-boltzmann = Постоянная Стефана - Больцмана
+constant.avogadro = Число Авогадро
+constant.gravitation = Гравитация
+constant.gravitational = Гравитационная постоянная
+constant.gravity = Ускорение свободного падения
+
+# Unit conversion
+category.angle = Угол
+category.area = Площадь
+category.consumption = Расход топлива (двигатели)
+category.energy = Энергия
+category.length = Длина
+category.power = Мощность
+category.pressure = Давление
+category.temperature = Температура
+category.time = Время
+category.velocity = Скорость
+category.volume = Объем
+category.weight = Вес
+
+# Units: angle
+unit.angle.arcminutes = угловая минута
+unit.angle.arcseconds = угловая секунда
+unit.angle.degrees = градус
+unit.angle.gradians = град
+unit.angle.radians = радиан
+
+# Units: area
+unit.area.acres = акр
+unit.area.acres-brazil = акр (бразильский)
+unit.area.acres-france = акр (французский)
+unit.area.acres-scots = акр (шотландский)
+unit.area.acres-us = акр (США)
+unit.area.ares = ар
+unit.area.chou = тё
+unit.area.danbo = танбо
+unit.area.hectares = гектар
+unit.area.jeongbo = чонбо
+unit.area.morgen-hungary = морген (венгерский)
+unit.area.mu = му
+unit.area.ping = пин
+unit.area.pyeong = пхён
+unit.area.pyeongbangja = пёнбанджа
+unit.area.rai = рай
+unit.area.se = сэ
+unit.area.square-centimeters = квадратный сантиметр
+unit.area.square-chr = квадратный ча
+unit.area.square-fathoms = квадратный фатом
+unit.area.square-fathoms-hungary = квадратный фатом (венгерский)
+unit.area.square-feet = квадратный фут
+unit.area.square-inches = квадратный дюйм
+unit.area.square-kilometers = квадратный километр
+unit.area.square-lar = квадратный лар
+unit.area.square-meter = квадратный метр
+unit.area.square-miles = квадратная миля
+unit.area.square-millimeters = квадратный миллиметр
+unit.area.square-shaku = квадратный сяку
+unit.area.square-tsuen = квадратный тсуэн
+unit.area.square-va = квадратная ва
+unit.area.square-yard = квадратный ярд
+unit.area.tan = тан
+unit.area.tsubo = цубо
+
+# Units: consumption (engines)
+unit.consumption.km-per-l = километр/литр
+unit.consumption.l-per-100-km = литров/100 километров
+unit.consumption.miles-gallon-uk = миль/галлон (британский)
+unit.consumption.miles-gallon-us = миль/галлон (США)
+
+# Units: energy
+unit.energy.15-c-calories = калория пятнадцатиградусная
+unit.energy.btus = британская тепловая единица
+unit.energy.ergs = эрг
+unit.energy.evs = электронвольт
+unit.energy.foot-pounds = футофунт
+unit.energy.it-calories = калория международная
+unit.energy.it-kilocalories = килокалория международная
+unit.energy.joules = джоуль
+unit.energy.kilojoules = килоджоуль
+unit.energy.kilowatt-hours = киловатт-час
+unit.energy.nutrition-calories = калория пищевая
+unit.energy.th-calories = калория термохимическая
+
+# Units: lengths
+unit.length.angstroms = ангстрем
+unit.length.astronomical-units = астрономическая единица
+unit.length.barleycorns = барлейкорн
+unit.length.centimeters = сантиметр
+unit.length.chains-uk = чейн (британский)
+unit.length.chi = чи
+unit.length.chou = тё
+unit.length.chr = ча
+unit.length.cun = цунь
+unit.length.fathoms = фатом
+unit.length.fathoms-hungary = фатом (венгерский)
+unit.length.feet = фут
+unit.length.furlongs = фарлонг
+unit.length.gan = гань
+unit.length.hands = ладонь
+unit.length.hunh = ханх
+unit.length.inches = дюйм
+unit.length.ja = я
+unit.length.jeong = джеонг
+unit.length.kabiet = кабьет
+unit.length.ken = кэн
+unit.length.keub = кеуб
+unit.length.kilometers = километр
+unit.length.lar = лар
+unit.length.light-years = световой год
+unit.length.links-uk = линк (британский)
+unit.length.meters = метр
+unit.length.microns = микрометр
+unit.length.miles = миля
+unit.length.millimeters = миллиметр
+unit.length.nautical-miles = морская миля
+unit.length.nieu = ньё
+unit.length.parsecs = парсек
+unit.length.picas = пика
+unit.length.ri-japan = ри (японская)
+unit.length.ri-korea = ри (корейская)
+unit.length.rods = род
+unit.length.sawk = соук
+unit.length.sen = сен
+unit.length.shaku = сяку
+unit.length.span = спан
+unit.length.sun = сун
+unit.length.tsuen = тсуэн
+unit.length.va = ва
+unit.length.yards = ярд
+unit.length.yote = йоут
+unit.length.zhang = чжан
+
+# Units: power
+unit.power.btus-per-minute = британская тепловая единица в минуту
+unit.power.fps-per-minute = футофунт в минуту
+unit.power.horsepower = лошадиная сила (британская)
+unit.power.kilowatts = киловатт
+unit.power.megawatts = мегаватт
+unit.power.watts = ватт
+
+# Units: pressure
+unit.pressure.atmospheres = атмосфера (физическая)
+unit.pressure.bars = бар
+unit.pressure.hectopascals = гектопаскаль
+unit.pressure.kilopascals = килопаскаль
+unit.pressure.mm-of-mercury = миллиметр ртутного столба
+unit.pressure.pascals = паскаль
+unit.pressure.psi = фунт на квадратный дюйм
+
+# Units: temperature
+unit.temperature.celsius = градус (по шкале Цельсия)
+unit.temperature.fahrenheit = градус (по шкале Фаренгейта)
+unit.temperature.kelvin = градус (по шкале Кельвина)
+unit.temperature.rankine = градус (по шкале Ранкина)
+
+# Units: time
+unit.time.days = день
+unit.time.hours = час
+unit.time.nanoseconds = наносекунда
+unit.time.microseconds = микросекунда
+unit.time.milliseconds = миллисекунда
+unit.time.minutes = минута
+unit.time.seconds = секунда
+unit.time.weeks = неделя
+unit.time.years = год
+
+# Units: velocity
+unit.velocity.cms-second = сантиметр в секунду
+unit.velocity.feet-hour = фут в час
+unit.velocity.feet-second = фут в секунду
+unit.velocity.kilometers-hour = километр в час
+unit.velocity.knots = узел
+unit.velocity.mach = мах
+unit.velocity.meters-second = метр в секунду
+unit.velocity.miles-hour = миля в час
+
+# Units: volume
+unit.volume.barrels-uk = баррель (британский)
+unit.volume.barrels-oil = баррель нефтяной
+unit.volume.bun = бун
+unit.volume.bushels-uk = бушель (британский)
+unit.volume.bushels-us = бушель (США)
+unit.volume.cubic-centimeters = кубический сантиметр
+unit.volume.cubic-feet = кубический фут
+unit.volume.cubic-inches = кубический дюйм
+unit.volume.cubic-meters = кубический метр
+unit.volume.cubic-yards = кубический ярд
+unit.volume.doe = то
+unit.volume.fluid-ounces-uk = жидкая унция (британская)
+unit.volume.fluid-ounces-us = жидкая унция (США)
+unit.volume.gallons-uk = галлон (британский)
+unit.volume.gallons-dry-us = галлон (для сухих веществ, США)
+unit.volume.gallons-liquid-us = галлон (для жидкостей, США)
+unit.volume.gou = го
+unit.volume.hop = хоп
+unit.volume.icce = иккэ
+unit.volume.kwian = квиан
+unit.volume.liters = литр
+unit.volume.mal = маль
+unit.volume.milliliters = миллилитр
+unit.volume.pints-uk = пинта (британская)
+unit.volume.pints-dry-us = пинта (для сухих веществ, США)
+unit.volume.pints-liquid-us = пинта (для жидкостей, США)
+unit.volume.quarts-uk = кварта (британская)
+unit.volume.quarts-dry-us = кварта (для сухих веществ, США)
+unit.volume.quarts-liquid-us = кварта (для жидкостей, США)
+unit.volume.seki = сэки
+unit.volume.syou = сё
+unit.volume.tananloung = тананлунг
+unit.volume.tang = тан
+unit.volume.to = то
+
+# Units: weights
+unit.weight.baht = бат
+unit.weight.carats = карат
+unit.weight.chung = чанг
+unit.weight.don = дон
+unit.weight.geun = джин
+unit.weight.grams = грамм
+unit.weight.gwan = кван
+unit.weight.harb = хап
+unit.weight.jin-china = джин (китайский)
+unit.weight.jin-taiwan = джин (тайвань)
+unit.weight.kan = кан
+unit.weight.kilograms = килограмм
+unit.weight.kin = кин
+unit.weight.liang-china = лианг (китайский)
+unit.weight.liang-taiwan = лианг (тайвань)
+unit.weight.monme = моммэ
+unit.weight.ounces-avoirdupois = унция (торговая)
+unit.weight.ounces-troy = унция (тройская)
+unit.weight.pounds = фунт
+unit.weight.quintal-metric = квинтал (метрический)
+unit.weight.saloung = салунг
+unit.weight.stones = стоун
+unit.weight.tamlung = тамлунг
+unit.weight.tonnes = тонна
+unit.weight.tons-uk = тонна (британская)
+unit.weight.tons-us = тонна (США)

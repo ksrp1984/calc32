@@ -59,8 +59,23 @@ add_library(calccore STATIC ${CORE} shared/engine/number.cpp shared/engine/rpn.c
 target_include_directories(calccore PUBLIC shared/core PRIVATE shared/engine)
 target_link_libraries(calccore PRIVATE ratpack)
 
+# The languages are a part of the program: every file of shared/languages becomes a string
+file(GLOB LANGUAGE_FILES CONFIGURE_DEPENDS shared/languages/*.txt)
+set(LANGUAGES)
+foreach(file ${LANGUAGE_FILES})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
+    get_filename_component(code ${file} NAME_WE)
+    file(READ ${file} text)
+    string(REPLACE "\\" "\\\\" text "${text}")
+    string(REPLACE "\"" "\\\"" text "${text}")
+    string(REPLACE "\n" "\\n\"\n\"" text "${text}")
+    string(APPEND LANGUAGES "{ \"${code}\", \"${text}\" },\n")
+endforeach()
+configure_file(shared/languages/languages.cpp.in languages.cpp @ONLY)
+
 # Behaviour of the window, the same for every frontend; standard C++ only
-add_library(calcapp STATIC shared/app/app.cpp shared/app/constants.cpp shared/app/layout.cpp shared/app/themes.cpp shared/app/units.cpp)
+add_library(calcapp STATIC shared/app/app.cpp shared/app/constants.cpp shared/app/language.cpp shared/app/layout.cpp shared/app/themes.cpp
+    shared/app/units.cpp ${CMAKE_CURRENT_BINARY_DIR}/languages.cpp)
 target_include_directories(calcapp PUBLIC shared/app)
 target_compile_definitions(calcapp PUBLIC CALC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(calcapp PUBLIC calccore)
@@ -106,7 +121,7 @@ set(CPACK_PACKAGE_CONTACT "ksrp1984 <73793780+ksrp1984@users.noreply.github.com>
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "classic Windows XP-style calculator")
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Standard and scientific modes, Hex/Oct/Bin, statistics and unit conversion
 with 32-digit precision. Light, dark and classic themes,
-English and Russian interface.")
+English, French and Russian interface.")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION math)
 set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/ksrp1984/calc32")

@@ -48,11 +48,11 @@ class TestUi : public QObject
         }
     }
     void close() { delete app; app = nullptr; delete w; w = nullptr; }
-    void open(int layout, bool russian = true, int theme = Light)
+    void open(int layout, const std::string &language = "ru", int theme = Light)
     {
         close();
         settings.setValue("layout", std::to_string(layout));
-        settings.setValue("language", russian ? "ru" : "en");
+        settings.setValue("language", language);
         settings.setValue("theme", calc32::themes[theme].key);
         settings.setValue("UseSep", "false");
         settings.setValue("scale", "100");
@@ -140,7 +140,8 @@ private slots:
         for (Qt::KeyboardModifier other : { Qt::AltModifier, Qt::MetaModifier }) QTest::keyClick(w, Qt::Key_5, other);
         QVERIFY(spy.keys.empty());                                              // for the menu and the desktop
         QKeyEvent russian(QEvent::KeyPress, 0x424, Qt::NoModifier, QString(QChar(0x444)));      // F in another layout
-        QCoreApplication::sendEvent(w, &russian);                               QVERIFY(one(0, 0, false));
+        QCoreApplication::sendEvent(w, &russian);
+        QVERIFY(!spy.keys.empty() && spy.keys[0].letter == "Ф");                QVERIFY(one(0, 0, false));
         QKeyEvent held(QEvent::KeyPress, Qt::Key_5, Qt::NoModifier, QStringLiteral("5"), true);
         QCoreApplication::sendEvent(w, &held);
         QVERIFY(spy.keys.size() == 1 && spy.keys[0].repeat);
@@ -632,7 +633,7 @@ private slots:
             (group ? dots : ticks)++;
             if (a->text().contains(QLatin1String("Ctrl+H")) || a->text().contains(QLatin1String("Ctrl+B"))) QVERIFY(!group);
         }
-        QCOMPARE(dots, calc32::themeCount + 3 + calc32::scaleCount);
+        QCOMPARE(dots, calc32::themeCount + int(calc32::languages().size()) + 1 + calc32::scaleCount);
         QVERIFY(ticks > 3);
 
         // nothing piles up: every change of the number base left the old menus in the memory, a quarter of a megabyte
@@ -657,14 +658,14 @@ private slots:
     // nothing overlaps and no label is cut off
     void layoutIsClean_data()
     {
-        QTest::addColumn<int>("layout"); QTest::addColumn<bool>("ru"); QTest::addColumn<int>("theme");
-        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int r = 0; r < 2; r++)
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(QLatin1String(calc32::themes[t].key)).arg(l).arg(r ? "ru" : "en"))) << l << bool(r) << t;
+        QTest::addColumn<int>("layout"); QTest::addColumn<QString>("language"); QTest::addColumn<int>("theme");
+        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages())
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(QLatin1String(calc32::themes[t].key)).arg(l).arg(QString::fromStdString(language.code())))) << l << QString::fromStdString(language.code()) << t;
     }
     void layoutIsClean()
     {
-        QFETCH(int, layout); QFETCH(bool, ru); QFETCH(int, theme);
-        open(layout, ru, theme);
+        QFETCH(int, layout); QFETCH(QString, language); QFETCH(int, theme);
+        open(layout, language.toStdString(), theme);
         app->command(calc32::IDM_BITS);                         // everything there is; the parts do not move each other
         QCoreApplication::processEvents();
         QList<QWidget *> all;
@@ -722,7 +723,7 @@ private slots:
     {
         const QFont font = QApplication::font();
         for (int theme : { Light, Dark, Classic }) {
-            open(LAYOUT_SCIENTIFIC, true, theme);
+            open(LAYOUT_SCIENTIFIC, "ru", theme);
             triggerMenu(QStringLiteral("Строка выражения"));
             click(QStringLiteral("1 / 3 ="));
             auto look = [this] { for (int i = 0; i < 3; i++) QCoreApplication::processEvents(); return w->grab().toImage(); };
@@ -752,8 +753,8 @@ private slots:
         QFETCH(QString, family);
         if (!QFontInfo(QFont(family)).family().startsWith(family)) QSKIP("font not installed");
         QStringList cut;
-        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (int ru = 0; ru < 2; ru++) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
-            open(l, ru, t);
+        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages()) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
+            open(l, language.code(), t);
             app->command(calc32::IDM_BITS);
             QCoreApplication::processEvents();
             QVERIFY(bit(63) && bit(63)->isVisible());
@@ -804,7 +805,7 @@ private slots:
             const calc32::Theme &theme = calc32::themes[t];
             QAction *found = nullptr;
             for (QAction *a : w->menuBar()->findChildren<QAction *>())
-                if (a->text() == QString::fromUtf8(calc32::themeTitle(t, true))) found = a;
+                if (a->text() == QString::fromUtf8((*calc32::findLanguage("ru"))(std::string("theme.") + theme.key).c_str())) found = a;
             QVERIFY(found);
             found->trigger();
             QCoreApplication::processEvents();
@@ -820,7 +821,7 @@ private slots:
     void historyPanel()
     {
         for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
-            open(l, true, theme);
+            open(l, "ru", theme);
             const QSize closed = w->size();
             const QRect digit = w->control(IDC_BUTTON_7)->geometry();
             QTest::keyClicks(w, QStringLiteral("12+30"));
@@ -889,7 +890,7 @@ private slots:
     // KDE has a font of its own for lists and for menus, and sets it after ours: 11 pixels were drawn, but 13 measured
     void fontsOfTheDesktop()
     {
-        open(LAYOUT_SCIENTIFIC, true);
+        open(LAYOUT_SCIENTIFIC, "ru");
         const QFont lists = QApplication::font("QAbstractItemView"), menus = QApplication::font("QMenuBar");
         QFont large = QApplication::font();
         large.setPixelSize(16);
@@ -923,7 +924,7 @@ private slots:
     void copyFromHistory()
     {
         for (int l = 0; l < 3; l++) {
-            open(l, true);
+            open(l, "ru");
             triggerMenu(QStringLiteral("Журнал"));
             auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
             auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
@@ -1002,7 +1003,7 @@ private slots:
     void historyNumbers()
     {
         for (int theme : { Light, Dark, Classic }) {
-            open(LAYOUT_SCIENTIFIC, true, theme);
+            open(LAYOUT_SCIENTIFIC, "ru", theme);
             triggerMenu(QStringLiteral("Журнал"));
             auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
             auto height = [&](int i) { return list->visualItemRect(list->item(i)).height(); };
@@ -1058,7 +1059,7 @@ private slots:
     void drawnHistory()
     {
         for (int theme : { Light, Dark, Classic }) {
-            open(LAYOUT_STANDARD, true, theme);
+            open(LAYOUT_STANDARD, "ru", theme);
             const calc32::Theme &t = calc32::themes[theme];
             triggerMenu(QStringLiteral("Журнал"));
             auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
@@ -1137,7 +1138,7 @@ private slots:
     void expressionLine()
     {
         for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
-            open(l, true, theme);
+            open(l, "ru", theme);
             const QSize plain = w->size();
             const QRect digit = w->control(IDC_BUTTON_7)->geometry();
             QTest::keyClicks(w, QStringLiteral("12+3"));
@@ -1245,7 +1246,7 @@ private slots:
     // with the history, and the longest numbers there are
     void expressionWithHistory()
     {
-        open(LAYOUT_SCIENTIFIC, true, Dark);
+        open(LAYOUT_SCIENTIFIC, "ru", Dark);
         const QSize plain = w->size();
         triggerMenu(QStringLiteral("Журнал"));
         QTRY_COMPARE(w->size(), plain + QSize(296, 0));
@@ -1281,7 +1282,7 @@ private slots:
     void bitPanel()
     {
         for (int theme : { Light, Dark, Classic }) for (int l = 0; l < 3; l++) {
-            open(l, true, theme);
+            open(l, "ru", theme);
             const QSize plain = w->size();
             const QRect digit = w->control(IDC_BUTTON_7)->geometry(), field = w->control(IDC_TEXT_OUTPUT)->geometry();
             QVERIFY(!bit(0));                                   // the classic look by default
@@ -1414,7 +1415,7 @@ private slots:
     void look()
     {
         for (int theme : { Light, Dark, Classic }) {
-            open(LAYOUT_SCIENTIFIC, true, theme);
+            open(LAYOUT_SCIENTIFIC, "ru", theme);
             QCoreApplication::processEvents();
             const calc32::Theme &t = calc32::themes[theme];
             QVERIFY(!(w->windowFlags() & Qt::WindowMaximizeButtonHint));
@@ -1452,7 +1453,7 @@ private slots:
             const QPair<double, double> sides = freeColumns(memory);
             QVERIFY(qAbs(sides.first - sides.second) <= 2);                     // in the middle
 
-            open(LAYOUT_CONVERSION, true, theme);
+            open(LAYOUT_CONVERSION, "ru", theme);
             for (int id : { IDC_COMBO_CATEGORY, IDC_COMBO_FROM, IDC_COMBO_TO }) QVERIFY(qobject_cast<QComboBox *>(w->control(id)));
             QCOMPARE(w->centralWidget()->findChildren<QComboBox *>().size(), 3);
         }
@@ -1614,7 +1615,7 @@ private slots:
         std::mt19937 random(1);
         auto any = [&random](int n) { return int(random() % unsigned(qMax(n, 1))); };
         for (int session = 0; session < 9; session++) {
-            open(session % 3, any(2), any(3));
+            open(session % 3, calc32::languages()[size_t(any(int(calc32::languages().size())))].code(), any(3));
             Recorder recorder(*w);
             delete app;
             app = new calc32::App(recorder, clipboardQt, settings, qtSystem());
@@ -1679,7 +1680,7 @@ private slots:
     // by actual pixels: labels of the dark theme are readable (WCAG AA, 4.5:1)
     void darkIsReadable()
     {
-        open(LAYOUT_SCIENTIFIC, true, Dark);
+        open(LAYOUT_SCIENTIFIC, "ru", Dark);
         for (int id : { IDC_BUTTON_7, IDC_BUTTON_ADD, IDC_BUTTON_SIN, IDC_TEXT_OUTPUT, IDC_RADIO_HEX, IDC_CHECK_INV }) {
             QWidget *c = w->control(id);
             c->ensurePolished();
@@ -1697,7 +1698,7 @@ private slots:
         if (dir.isEmpty()) QSKIP("SCREENSHOTS is not set");
         for (int t : { Light, Dark, Classic })
             for (int l = 0; l < 3; l++) {
-                open(l, true, t);
+                open(l, "ru", t);
                 if (l != LAYOUT_CONVERSION) click(QStringLiteral("1234.5"));
                 if (l == LAYOUT_SCIENTIFIC) click(QStringLiteral("inv"));
                 QTest::qWait(150);

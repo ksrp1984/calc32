@@ -69,6 +69,10 @@ struct FakeSettings : Settings {
     void setValue(const std::string &key, const std::string &value) override { saved[key] = value; }
 };
 
+const Language &language(bool russian) { return *findLanguage(russian ? "ru" : "en"); }
+bool isError(const std::string &shown) { return std::any_of(languages().begin(), languages().end(), [&shown](const Language &l) { return shown == l("error"); }); }
+const int languageCount = int(languages().size());
+
 // The calculator and its fake surroundings; the scenarios only do what a user can do
 struct Calculator {
     FakeWindow window;
@@ -76,8 +80,8 @@ struct Calculator {
     FakeSettings settings;
     App app;
 
-    explicit Calculator(int layout = LAYOUT_STANDARD, std::map<std::string, std::string> saved = {}, bool russian = true)
-        : app(window, clipboard, settings, { ",", "\xC2\xA0", russian, "Toolkit 1.0" })
+    explicit Calculator(int layout = LAYOUT_STANDARD, std::map<std::string, std::string> saved = {}, const std::string &language = "ru")
+        : app(window, clipboard, settings, { ",", "\xC2\xA0", language, "Toolkit 1.0" })
     {
         settings.saved = saved;
         settings.saved.insert({ "layout", std::to_string(layout) });
@@ -137,7 +141,7 @@ TEST_CASE("start")
 {
     SECTION("the first time") {
         FakeWindow w; FakeClipboard c; FakeSettings s;
-        App app(w, c, s, { ".", ",", false, "" });
+        App app(w, c, s, { ".", ",", "en_US", "" });
         app.start();
         CHECK(core_layout() == LAYOUT_STANDARD);
         CHECK(w.theme == "light");
@@ -149,7 +153,7 @@ TEST_CASE("start")
     }
     SECTION("the window can live longer than the calculator") {
         FakeWindow w; FakeClipboard c; FakeSettings s;
-        { App app(w, c, s, { ".", ",", false, "" }); CHECK(w.events == &app); }
+        { App app(w, c, s, { ".", ",", "en_US", "" }); CHECK(w.events == &app); }
         CHECK(w.events == nullptr);
     }
     SECTION("with saved settings") {
@@ -160,7 +164,7 @@ TEST_CASE("start")
         CHECK(c.checked(IDM_VIEW_GROUP));
         CHECK(c.checked(IDM_THEME_FIRST + 1));
         CHECK_FALSE(c.checked(IDM_THEME_FIRST));
-        CHECK(c.checked(IDM_LANGUAGE_FIRST + 2));
+        CHECK(c.checked(IDM_LANGUAGE_FIRST + 1));
     }
     SECTION("digits are not grouped if saved so") {
         for (const char *no : { "false", "0", "" }) {
@@ -204,7 +208,7 @@ TEST_CASE("the captions")
     const Lines conversion[] = { { { "3 Convert", "3," } }, { { "3 Конвертировать", "3," } } };
 
     for (int layout = 0; layout < 3; layout++) for (bool inRussian : { false, true }) {
-        Calculator c(layout, {}, inRussian);
+        Calculator c(layout, {}, inRussian ? "ru" : "en");
         std::set<int> pressed;
         auto button = [](const Control &control) { return control.kind == Kind::Button || control.kind == Kind::Radio || control.kind == Kind::Check; };
         auto press = [&](std::string caption) {
@@ -242,7 +246,7 @@ TEST_CASE("the captions")
     }
 
     for (bool inRussian : { false, true }) {
-        Calculator c(LAYOUT_SCIENTIFIC, {}, inRussian);
+        Calculator c(LAYOUT_SCIENTIFIC, {}, inRussian ? "ru" : "en");
         auto press = [&c](const std::string &caption) {
             for (const Control &control : c.window.statistics.controls) if (control.text == caption) { c.window.events->command(control.id); return; }
             FAIL("no button " << caption);
@@ -451,7 +455,7 @@ TEST_CASE("menu")
 TEST_CASE("menu height")
 {
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
-        const std::vector<Menu> bar = menuBar(layout, decimal, russian);
+        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian));
         const bool constants = layout == LAYOUT_SCIENTIFIC;
         REQUIRE(bar.size() == (constants ? 5 : 4));
         const Menu &options = bar[bar.size() - 2];
@@ -472,6 +476,7 @@ static std::string accessKey(const std::string &text)
     if (c < 0x80) return std::string(1, char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
     if (c == 0xD0 && next >= 0x90 && next < 0xA0) return { char(0xD0), char(next + 0x20) };     // from "А" to "П"
     if (c == 0xD0 && next >= 0xA0 && next < 0xB0) return { char(0xD1), char(next - 0x20) };     // from "Р" to "Я"
+    if (c == 0xC3 && next >= 0x80 && next < 0xA0) return { char(0xC3), char(next + 0x20) };     // from "À" to "Þ"
     return text.substr(i + 1, 2);
 }
 
@@ -492,8 +497,121 @@ static void differentLetters(const std::vector<Menu> &items, const std::string &
 
 TEST_CASE("access keys of the menus")
 {
-    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true })
-        differentLetters(menuBar(layout, decimal, russian), "menu bar");
+    CHECK((accessKey("D&word") == accessKey("&Word") && accessKey("&Édit") == accessKey("d&é") && accessKey("&Ж") == accessKey("&ж")));
+    for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (const Language &l : languages())
+        differentLetters(menuBar(layout, decimal, l), l.code() + ", menu bar");
+}
+
+// The files of shared/languages. English has every text; another language may have the same keys only, and here it must have all of them
+TEST_CASE("the languages")
+{
+    const std::map<std::string, std::string> &english = findLanguage("en")->texts();
+    std::set<std::string> names;
+    std::vector<std::string> order;
+    for (const Language &l : languages()) {
+        INFO("language " << l.code());
+        REQUIRE(l.texts().count("language"));
+        order.push_back(l("language"));
+        CHECK(names.insert(l("language")).second);
+        for (const auto &t : english) {
+            INFO("text " << t.first);
+            CHECK(l.texts().count(t.first));
+            const std::string text = l(t.first);
+            CHECK(std::count(text.begin(), text.end(), '\n') == std::count(t.second.begin(), t.second.end(), '\n'));
+            CHECK(std::count(text.begin(), text.end(), '&') == std::count(t.second.begin(), t.second.end(), '&'));
+            CHECK(text.find('\t') == std::string::npos);
+        }
+        for (const auto &t : l.texts()) { INFO("text " << t.first); CHECK((english.count(t.first) || t.first == "hex")); }
+        // no key is without a text in the window
+        for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) {
+            std::vector<Menu> all = menuBar(layout, decimal, l);
+            std::vector<std::string> shown = { aboutText(l, "Qt") };
+            const Page main = mainPage(layout, l, true, true, true), statistics = statisticsPage(l);
+            for (const Page *page : { &main, &statistics }) { shown.push_back(page->title); for (const Control &c : page->controls) shown.push_back(c.text); }
+            std::function<void(const std::vector<Menu> &)> collect = [&](const std::vector<Menu> &items) { for (const Menu &m : items) { shown.push_back(m.text); collect(m.items); } };
+            collect(all);
+            for (const std::string &text : shown) {
+                INFO(text);
+                for (const char *group : { "menu.", "theme.", "button.", "size.", "angle.", "convert.", "history.", "about.", "constant." }) CHECK(text.find(group) == std::string::npos);
+            }
+        }
+    }
+    CHECK(std::is_sorted(order.begin(), order.end()));
+    CHECK((names.count("English") && names.count("Русский") && names.count("Français")));
+}
+
+TEST_CASE("the file of a language")
+{
+    const Language l("xx", "# comment = no\r\n\r\n  menu.copy =  A = B  \r\nerror = 1\\n2\\n3\nmenu.paste =\nno equals sign\n = no key\nbit=last");
+    CHECK(l.code() == "xx");
+    CHECK(l.texts() == std::map<std::string, std::string> { { "menu.copy", "A = B" }, { "error", "1\n2\n3" }, { "bit", "last" } });
+    CHECK(l("menu.copy") == "A = B");
+    CHECK(l("menu.paste") == "&Paste");                                     // there is no text: the English one
+    CHECK(l("Sqrt") == "Sqrt");
+    CHECK(l("") == "");
+}
+
+TEST_CASE("the language of the system")
+{
+    auto code = [](const char *name) { const Language *l = findLanguage(name); return l ? l->code() : ""; };
+    CHECK((code("ru") == "ru" && code("ru_RU") == "ru" && code("ru_UA") == "ru" && code("fr_CA") == "fr" && code("en_GB") == "en"));
+    CHECK((code("C") == "" && code("") == "" && code("xx_YY") == "" && code("r") == "" && code("rus") == ""));
+    const std::vector<Language> all = { { "en", "" }, { "pt_BR", "" }, { "pt_PT", "" } };
+    auto among = [&all](const char *name) { return findLanguage(name, all)->code(); };
+    CHECK((among("pt_BR") == "pt_BR" && among("pt_PT") == "pt_PT" && among("pt_AO") == "pt_BR" && among("pt") == "pt_BR"));
+    const struct { const char *system, *view; } starts[] = { { "ru_RU", "В&ид" }, { "fr_FR", "&Affichage" }, { "en_US", "&View" }, { "de_DE", "&View" }, { "C", "&View" }, { "", "&View" } };
+    for (const auto &start : starts) {
+        Calculator c(LAYOUT_STANDARD, {}, start.system);
+        INFO("system " << start.system);
+        CHECK(c.window.menu.at(1).text == start.view);
+        CHECK(c.checked(IDM_LANGUAGE_FIRST));
+    }
+    Calculator c(LAYOUT_STANDARD, { { "language", "fr" } });
+    c.type("1/0=");
+    CHECK(c.lcd() == "Erreur");
+    c.choose("Scientifique");
+    c.choose("Русский");
+    CHECK(c.settings.saved["language"] == "ru");
+}
+
+TEST_CASE("letters with accents are sorted as those without")
+{
+    CHECK(plainLetters("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß") == "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTs");
+    CHECK(plainLetters("àáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ") == "aaaaaaaceeeeiiiidnooooo/ouuuuyty");
+    CHECK(plainLetters("Énergie, Ёлка, œ") == "Energie, Ёлка, œ");
+    CHECK(plainLetters("\xC3") == "\xC3");
+}
+
+// A keyboard that is not Latin: the letters at the places of A to F type the digits of Hex, and nothing anywhere else
+TEST_CASE("the digits A to F on a Russian keyboard")
+{
+    const char *const letters[] = { "Ф", "И", "С", "В", "У", "А" };
+    for (const char *interfaceLanguage : { "ru", "en", "fr" }) {            // the keyboard is another matter
+        Calculator c(LAYOUT_SCIENTIFIC, {}, interfaceLanguage);
+        auto letter = [&c](const std::string &s, bool repeat = false) { KeyPress k; k.letter = s; k.repeat = repeat; return c.window.events->key(k); };
+        for (int base : { IDC_RADIO_DEC, IDC_RADIO_OCT, IDC_RADIO_BIN }) {
+            c.press(base);
+            for (const char *s : letters) { CHECK_FALSE(letter(s)); CHECK(c.lcd().substr(0, 1) == "0"); }
+        }
+        c.press(IDC_RADIO_HEX);
+        for (const char *s : letters) CHECK(letter(s));
+        CHECK(c.lcd() == "ABCDEF");
+        for (const char *s : { "Г", "Ж", "Ё", "É", "ф", "ФИ", "Φ" }) CHECK_FALSE(letter(s));
+        CHECK(letter("Ф", true));                                           // held down: the same as with "A"
+        const std::string held = c.lcd();
+        c.key(CORE_KEY_ESCAPE);
+        c.type("ABCDEF");
+        KeyPress a; a.ch = 'A'; a.repeat = true;
+        c.window.events->key(a);
+        CHECK(c.lcd() == held);
+    }
+    for (int layout : { LAYOUT_STANDARD, LAYOUT_CONVERSION }) {
+        Calculator c(layout);
+        for (const char *s : letters) { KeyPress k; k.letter = s; CHECK_FALSE(c.window.events->key(k)); }
+        CHECK(c.lcd() == "0,");
+    }
+    const Language other("xx", "hex = И Ф");                               // the interface comes first
+    CHECK((hexDigit("И", other) == 'A' && hexDigit("Ф", other) == 'B' && hexDigit("А", other) == 'F' && hexDigit("", other) == 0));
 }
 
 static void collect(const std::vector<Menu> &items, std::vector<Menu> &all)
@@ -516,8 +634,8 @@ TEST_CASE("the items of the menus")
         { IDM_VIEW_BYTE, { "B&yte\tF4", "&1 байт\tF4" } },                  { IDM_HELP_ABOUT, { "&About Calc32", "&О программе" } },
         { IDM_HISTORY, { "&History\tCtrl+H", "&Журнал\tCtrl+H" } },         { IDM_EXPRESSION, { "&Expression line\tCtrl+E", "&Строка выражения\tCtrl+E" } },
         { IDM_BITS, { "&Bits of the number\tCtrl+B", "&Биты числа\tCtrl+B" } },
-        { IDM_LANGUAGE_FIRST, { "Same as system", "Как в системе" } },      { IDM_LANGUAGE_FIRST + 1, { "Русский", "Русский" } },
-        { IDM_LANGUAGE_FIRST + 2, { "English", "English" } } };
+        { IDM_LANGUAGE_FIRST, { "Same as system", "Как в системе" } },      { IDM_LANGUAGE_FIRST + 1, { "English", "English" } } };
+    for (int i = 1; i <= languageCount; i++) texts[IDM_LANGUAGE_FIRST + i] = { languages()[i - 1]("language"), languages()[i - 1]("language") };
     const Texts themeNames[] = { { "Light", "Светлая" }, { "Dark", "Тёмная" }, { "Classic", "Классическая" } };
     const char *const scaleNames[] = { "100%", "125%", "150%", "200%" };
     const char *const themeKeys[] = { "light", "dark", "classic" };                         // as they are saved
@@ -528,7 +646,7 @@ TEST_CASE("the items of the menus")
                                            { "&Help", "&Справка" }, { "&Theme", "&Тема" }, { "&Language", "&Язык" }, { "&Scale", "&Масштаб" } };
 
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
-        const std::vector<Menu> bar = menuBar(layout, decimal, russian);
+        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian));
         const bool scientific = layout == LAYOUT_SCIENTIFIC;
         std::vector<Menu> all;
         std::set<int> ids;
@@ -558,7 +676,7 @@ TEST_CASE("the items of the menus")
                                                : bases.count(t.first) ? scientific : true));
         }
         CHECK(bar.back().items.size() == 1);                                                // there is no help file
-        for (const Control &c : mainPage(layout, russian, true, true, true).controls)       // the menu of the number and of the history
+        for (const Control &c : mainPage(layout, language(russian), true, true, true).controls)       // the menu of the number and of the history
             for (const Menu &m : c.menu) {
                 CHECK((!m.checkable && (m.id == IDM_EDIT_COPY || m.id == IDM_EDIT_PASTE)));
                 CHECK(m.text == (russian ? texts[m.id].second : texts[m.id].first));
@@ -570,9 +688,9 @@ TEST_CASE("the items of the menus")
 TEST_CASE("the keys that the menus show")
 {
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
-        Calculator c(layout, {}, russian);
+        Calculator c(layout, {}, language(russian).code());
         std::vector<Menu> all;
-        collect(menuBar(layout, decimal, russian), all);
+        collect(menuBar(layout, decimal, language(russian)), all);
         int keys = 0;
         for (int round = 0; round < 2; round++) for (const Menu &m : all) {         // twice: then another item of its group was chosen before
             const size_t tab = m.text.find('\t');
@@ -962,7 +1080,7 @@ TEST_CASE("themes")
     Calculator c;
     c.type("42");
     for (int t = themeCount - 1; t >= 0; t--) {
-        c.choose(themeTitle(t, true));
+        c.choose(language(true)(std::string("theme.") + themes[t].key));
         CHECK(c.window.theme == themes[t].key);
         CHECK(c.settings.saved["theme"] == themes[t].key);
         for (int i = 0; i < themeCount; i++) CHECK(c.checked(IDM_THEME_FIRST + i) == (i == t));
@@ -1370,7 +1488,7 @@ TEST_CASE("everything that was chosen is chosen again at the next start")
 {
     std::vector<int> items = { IDM_VIEW_STANDARD, IDM_VIEW_SCIENTIFIC, IDM_VIEW_CONVERSION, IDM_VIEW_GROUP, IDM_HISTORY, IDM_EXPRESSION, IDM_BITS };
     for (int i = 0; i < themeCount; i++) items.push_back(IDM_THEME_FIRST + i);
-    for (int i = 0; i < 3; i++)          items.push_back(IDM_LANGUAGE_FIRST + i);
+    for (int i = 0; i <= languageCount; i++) items.push_back(IDM_LANGUAGE_FIRST + i);
     for (int i = 0; i < scaleCount; i++) items.push_back(IDM_SCALE_FIRST + i);
     std::map<std::string, std::string> saved;
     for (int round = 0; round < 2; round++) for (int id : items) {      // the second round switches the groups and the panels off
@@ -1401,11 +1519,11 @@ TEST_CASE("layout")
         core_reset();
         core_set_layout(layout);
         if (hex) core_press(IDC_RADIO_HEX);
-        const Page plain = mainPage(layout, russian, false, false, false);
+        const Page plain = mainPage(layout, language(russian), false, false, false);
         for (bool expression : { false, true }) for (bool bits : { false, true }) {
             INFO("mode " << layout << ", expression " << expression << ", bits " << bits);
-            const Page main = mainPage(layout, russian, false, expression, bits);
-            Page wide = mainPage(layout, russian, true, expression, bits);
+            const Page main = mainPage(layout, language(russian), false, expression, bits);
+            Page wide = mainPage(layout, language(russian), true, expression, bits);
             // the expression line makes the display higher, the bits are below it; both move the rest down
             const int line = expression ? 16 : 0, panel = main.height - plain.height - line;
             CHECK((panel > 0) == bits);
@@ -1487,7 +1605,7 @@ TEST_CASE("layout")
             CHECK(broom.rect.y > list.rect.y);
             CHECK(broom.rect.y + broom.rect.h < bottom);
             wide.controls.pop_back();
-            for (const Page &page : { main, wide, statisticsPage(russian) }) {
+            for (const Page &page : { main, wide, statisticsPage(language(russian)) }) {
                 std::vector<Control> shown;
                 for (const Control &c : page.controls) {
                     if (c.id == IDC_STATIC || (c.id < IDM_HISTORY && !core_visible(c.id))) continue;
@@ -1523,7 +1641,7 @@ TEST_CASE("places of the controls")
     };
     core_reset();
     for (bool russian : { false, true }) {
-        const Page scientific = mainPage(LAYOUT_SCIENTIFIC, russian, false, false, false);
+        const Page scientific = mainPage(LAYOUT_SCIENTIFIC, language(russian), false, false, false);
         CHECK((scientific.width == 521 && scientific.height == 306));
         const int columns[] = { 8, 63, 106, 149, 203, 257, 300, 343, 386, 429, 472 }, rows[] = { 122, 158, 194, 230, 265 };
         for (int n = 0; n < 55; n++) {
@@ -1553,7 +1671,7 @@ TEST_CASE("places of the controls")
                                     { IDC_BUTTON_MS, IDC_BUTTON_1, IDC_BUTTON_2, IDC_BUTTON_3, IDC_BUTTON_SUB, IDC_BUTTON_RX },
                                     { IDC_BUTTON_MP, IDC_BUTTON_0, IDC_BUTTON_SIGN, IDC_BUTTON_DOT, IDC_BUTTON_ADD, IDC_BUTTON_EQU } };
         for (const auto &m : small) {
-            const Page page = mainPage(m.layout, russian, false, false, false);
+            const Page page = mainPage(m.layout, language(russian), false, false, false);
             CHECK((page.width == m.width && page.height == m.height));
             for (int y = 0; y < 4; y++) for (int x = 0; x < 6; x++) { INFO("button " << buttons[y][x]); CHECK(place(page, buttons[y][x]) == Place { m.x[x], m.y[y], 40, 32 }); }
             for (const auto &o : m.others) { INFO("control " << o.first); CHECK(place(page, o.first) == o.second); }
@@ -1575,7 +1693,7 @@ TEST_CASE("places of the controls")
             { LAYOUT_CONVERSION, 303, { { 63, { 8, 64, 13, 16 } }, { 32, { 489, 64, 13, 16 } }, { 7, { 395, 82, 13, 16 } }, { 0, { 489, 82, 13, 16 } },
                 { IDC_LIST_HISTORY, { 528, 2, 288, 289 } }, { IDC_BUTTON_CLEAR_HISTORY, { 776, 267, 22, 22 } } } } };
         for (const auto &m : full) {
-            const Page page = mainPage(m.layout, russian, true, true, true);
+            const Page page = mainPage(m.layout, language(russian), true, true, true);
             CHECK(page.height == m.height);
             for (const auto &o : m.places) { INFO("mode " << m.layout << ", control " << o.first); CHECK(place(page, o.first < 64 ? IDC_BIT_FIRST + o.first : o.first) == o.second); }
             int numbers = 0;                                // 56, 48, ... 0: to the right of these bits
@@ -1588,7 +1706,7 @@ TEST_CASE("places of the controls")
             CHECK(numbers == 8);
         }
 
-        const Page statistics = statisticsPage(russian);
+        const Page statistics = statisticsPage(language(russian));
         for (const Page *page : { &scientific, &statistics }) for (const Control &c : page->controls) {
             const int id = c.id;
             const bool radio = (id >= IDC_RADIO_HEX && id <= IDC_RADIO_BIN) || (id >= IDC_RADIO_QWORD && id <= IDC_RADIO_GRAD);
@@ -1596,7 +1714,7 @@ TEST_CASE("places of the controls")
                            : id == IDC_TEXT_OUTPUT ? Kind::Display : id == IDC_TEXT_PARENT || id == IDC_TEXT_MEMORY || id == IDC_TEXT_NITEMS ? Kind::Indicator
                            : id == IDC_LIST_STAT ? Kind::List : Kind::Button));
         }
-        for (const Control &c : mainPage(LAYOUT_CONVERSION, russian, false, false, false).controls)
+        for (const Control &c : mainPage(LAYOUT_CONVERSION, language(russian), false, false, false).controls)
             CHECK((c.kind == Kind::Combo) == (c.id == IDC_COMBO_CATEGORY || c.id == IDC_COMBO_FROM || c.id == IDC_COMBO_TO));
         CHECK((statistics.width == 269 && statistics.height == 152));
         CHECK((scientific.title == "Calc32" && statistics.title == (russian ? "Статистика" : "Statistics box")));
@@ -1621,7 +1739,7 @@ TEST_CASE("colours of the buttons")
         { LAYOUT_SCIENTIFIC, "MC MR MS M+ + - * / Mod Or And Xor Lsh Not Int = CE C Back", "0 1 2 3 4 5 6 7 8 9 A B C D E F , +/- pi Sta Ave Sum s Dat",
           "sin cos tan ln log 1/x dms Exp F-E x^y x^2 x^3 n! ( )", "Hex Dec Oct Bin Qword Dword Word Byte Degrees Radians Gradians Inv Hyp" } };
     for (const auto &t : table) {
-        Calculator c(t.layout, {}, false);
+        Calculator c(t.layout, {}, "en");
         const std::map<Role, std::multiset<std::string>> expected = { { Role::Red, words(t.red) }, { Role::Blue, words(t.blue) },
                                                                       { Role::Purple, words(t.purple) }, { Role::Plain, words(t.plain) } };
         std::map<Role, std::multiset<std::string>> found;
@@ -1639,7 +1757,7 @@ TEST_CASE("what can be pressed with which number base")
     const struct { int base; std::string others; } table[] = {
         { IDC_RADIO_DEC, "2 3 4 5 6 7 8 9 , pi Int sin cos tan ln log 1/x dms Exp F-E Degrees Radians Gradians" },
         { IDC_RADIO_HEX, "2 3 4 5 6 7 8 9 A B C D E F " + sizes }, { IDC_RADIO_OCT, "2 3 4 5 6 7 " + sizes }, { IDC_RADIO_BIN, sizes } };
-    Calculator c(LAYOUT_SCIENTIFIC, {}, false);
+    Calculator c(LAYOUT_SCIENTIFIC, {}, "en");
     for (bool open : { false, true }) {
         if (open) c.press(IDC_BUTTON_STA);
         for (const auto &t : table) {
@@ -1673,7 +1791,7 @@ TEST_CASE("a random user")
     auto range = [](int first, int count) { std::vector<int> ids; for (int i = 0; i < count; i++) ids.push_back(first + i); return ids; };
     const std::vector<int> modes = { IDM_VIEW_STANDARD, IDM_VIEW_SCIENTIFIC, IDM_VIEW_CONVERSION }, bases = { IDM_VIEW_HEX, IDM_VIEW_DEC, IDM_VIEW_OCT, IDM_VIEW_BIN },
         angles = { IDM_VIEW_DEG, IDM_VIEW_RAD, IDM_VIEW_GRAD }, sizes = { IDM_VIEW_QWORD, IDM_VIEW_DWORD, IDM_VIEW_WORD, IDM_VIEW_BYTE };
-    for (const auto &group : { modes, bases, angles, sizes, range(IDM_THEME_FIRST, themeCount), range(IDM_SCALE_FIRST, scaleCount), range(IDM_LANGUAGE_FIRST, 3) }) {
+    for (const auto &group : { modes, bases, angles, sizes, range(IDM_THEME_FIRST, themeCount), range(IDM_SCALE_FIRST, scaleCount), range(IDM_LANGUAGE_FIRST, languageCount + 1) }) {
         may(group, group);
         if (group != modes) continue;
         for (const auto &reset : { bases, angles, sizes }) may(modes, reset);
@@ -1695,7 +1813,7 @@ TEST_CASE("a random user")
 
     int wrong = 0;
     for (int session = 0; session < 150; session++) {
-        Calculator c(int(rnd(3)), {}, rnd(2));
+        Calculator c(int(rnd(3)), {}, languages()[rnd(languages().size())].code());
         std::string log;
         auto fail = [&](const std::string &what) { if (wrong++ < 10) FAIL_CHECK(what << " after" << log); };
         for (int step = 0; step < 120; step++) {
@@ -1730,12 +1848,12 @@ TEST_CASE("a random user")
                 id = commands[rnd(commands.size())];
                 log += " " + std::to_string(id);
                 look = id == IDM_HISTORY || id == IDM_EXPRESSION || id == IDM_BITS || (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + themeCount)
-                    || (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) || (id >= IDM_LANGUAGE_FIRST && id < IDM_LANGUAGE_FIRST + 3);
+                    || (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) || (id >= IDM_LANGUAGE_FIRST && id <= IDM_LANGUAGE_FIRST + languageCount);
                 c.window.events->command(id);
             }
             const State &s = c.window.state;
-            const bool error = c.lcd() == "Ошибка" || c.lcd() == "Error";
-            if (look && !(error && (lcd == "Ошибка" || lcd == "Error")) && c.lcd() != lcd) fail("the number was " + lcd + ", is " + c.lcd());
+            const bool error = isError(c.lcd());
+            if (look && !(error && isError(lcd)) && c.lcd() != lcd) fail("the number was " + lcd + ", is " + c.lcd());
             if (look && (core_expression() != line || core_paren() != paren || core_memory() != memory || core_history_count() != history || core_layout() != layout))
                 fail("the calculation has changed");
             if (c.lcd() != core_display()) fail("the window shows " + c.lcd());
@@ -1759,7 +1877,7 @@ TEST_CASE("a random user")
             const std::string now = c.lcd();
             for (int i = 0; i < 2; i++) c.window.events->command(IDM_VIEW_GROUP);
             if (c.lcd() != now) fail("with other groups there and back " + now + " is " + c.lcd());
-            if (error && c.lcd() != (c.window.menu.at(1).text == "&View" ? "Error" : "Ошибка")) fail("the error in another language");
+            if (error && std::none_of(languages().begin(), languages().end(), [&c](const Language &l) { return c.window.menu.at(1).text == l("menu.view") && c.lcd() == l("error"); })) fail("the error in another language");
             // the number is a number
             std::string number = c.lcd();
             for (size_t i; (i = number.find("\xC2\xA0")) != std::string::npos; ) number.erase(i, 2);
@@ -1770,7 +1888,7 @@ TEST_CASE("a random user")
             if (!error && (core_checked(IDC_RADIO_DEC) ? !toDouble(number, &v) || number.find('.') == std::string::npos
                                                        : number.empty() || number.find_first_not_of(digits) != std::string::npos)) fail("not a number: " + c.lcd());
             // one of every group is chosen
-            if (!oneOf(s, IDM_THEME_FIRST, themeCount) || !oneOf(s, IDM_SCALE_FIRST, scaleCount) || !oneOf(s, IDM_LANGUAGE_FIRST, 3)
+            if (!oneOf(s, IDM_THEME_FIRST, themeCount) || !oneOf(s, IDM_SCALE_FIRST, scaleCount) || !oneOf(s, IDM_LANGUAGE_FIRST, languageCount + 1)
                 || s.at(IDM_VIEW_HEX).checked + s.at(IDM_VIEW_DEC).checked + s.at(IDM_VIEW_OCT).checked + s.at(IDM_VIEW_BIN).checked != 1
                 || s.at(IDM_VIEW_STANDARD).checked + s.at(IDM_VIEW_SCIENTIFIC).checked + s.at(IDM_VIEW_CONVERSION).checked != 1) fail("not one choice");
             // the parts of the window are there exactly when they are switched on
@@ -1796,7 +1914,7 @@ TEST_CASE("a random user")
         if (core_layout() != layout) fail("another mode");
         for (int id : { int(IDM_HISTORY), int(IDM_EXPRESSION), int(IDM_BITS), int(IDM_VIEW_GROUP) }) if (next.checked(id) != s.at(id).checked) fail("another setting");
         for (int i = 0; i < themeCount; i++) if (next.checked(IDM_THEME_FIRST + i) != s.at(IDM_THEME_FIRST + i).checked) fail("another theme");
-        for (int i = 0; i < 3; i++) if (next.checked(IDM_LANGUAGE_FIRST + i) != s.at(IDM_LANGUAGE_FIRST + i).checked) fail("another language");
+        for (int i = 0; i <= languageCount; i++) if (next.checked(IDM_LANGUAGE_FIRST + i) != s.at(IDM_LANGUAGE_FIRST + i).checked) fail("another language");
         for (int i = 0; i < scaleCount; i++) if (next.checked(IDM_SCALE_FIRST + i) != s.at(IDM_SCALE_FIRST + i).checked) fail("another scale");
         if (wrong > 10) break;
     }
