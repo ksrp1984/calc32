@@ -20,7 +20,7 @@ QPushButton[role="digit"]:pressed { background: #2C2E34; }
 QPushButton[role="function"], QPushButton[role="simple"], QPushButton[role="statistics"], QPushButton[role="clear"] { background: #2F323A; }
 QPushButton[role="function"]:hover, QPushButton[role="simple"]:hover, QPushButton[role="statistics"]:hover, QPushButton[role="clear"]:hover { background: #3C3F46; }
 QPushButton[role="function"]:pressed, QPushButton[role="simple"]:pressed, QPushButton[role="statistics"]:pressed, QPushButton[role="clear"]:pressed { background: #292B30; }
-QPushButton[role="memory"] { background: palette(window); font-weight: normal; }
+QPushButton[role="memory"] { background: #272A30; font-weight: normal; }
 QPushButton[role="memory"]:hover { background: #3C3F46; }
 QPushButton[role="memory"]:pressed { background: #292B30; }
 QPushButton[role="equals"] { background: #4CC2FF; color: #0B1A22; }
@@ -28,7 +28,7 @@ QPushButton[role="equals"]:hover { background: #47B1E8; color: #0B1A22; }
 QPushButton[role="equals"]:pressed { background: #42A1D2; color: #0B1A22; }
 QPushButton:disabled { background: #272930; color: #6F727A; }
 QPushButton[role="digit"]:disabled { background: #2A2C32; }
-QPushButton[role="memory"]:disabled { background: palette(window); }
+QPushButton[role="memory"]:disabled { background: #272A30; }
 
 QFrame[role="field"] { background: palette(window); border: 1px solid #1F2127; }
 QFrame[role="group"] { border: 1px solid #33363D; }
