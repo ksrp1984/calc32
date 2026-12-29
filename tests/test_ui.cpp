@@ -803,7 +803,7 @@ private slots:
         return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
     }
 
-    // A file of frontends/qt/themes: a style and all colours for Qt, then rules that are about the look only
+    // A file of shared/themes: a style and all colours for Qt, then rules that are about the look only
     void themeFiles()
     {
         QVERIFY(themes().size() >= 5);

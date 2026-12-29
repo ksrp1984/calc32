@@ -1,0 +1,6 @@
+// Made by CMake, see the function "embed" in CMakeLists.txt
+namespace calc32 {
+struct EmbeddedFile { const char *name, *text; };
+extern const EmbeddedFile @name@[] = {
+@FILES@    { nullptr, nullptr } };
+}

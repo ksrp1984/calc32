@@ -1,4 +1,4 @@
-// The themes: the files of frontends/qt/themes. What they can set is in docs/development.md
+// The themes: the files of shared/themes. What they can set is in docs/development.md
 #pragma once
 #include "window.h"
 #include <QList>

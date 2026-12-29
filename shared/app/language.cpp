@@ -4,8 +4,8 @@
 
 namespace calc32 {
 
-struct LanguageFile { const char *code, *text; };
-extern const LanguageFile languageFiles[];                  // made by CMake from shared/languages; the last one is empty
+struct EmbeddedFile { const char *name, *text; };
+extern const EmbeddedFile languageFiles[];                  // made by CMake from shared/languages; the last one is empty
 
 static std::string trimmed(const std::string &s)
 {
@@ -40,7 +40,7 @@ const std::vector<Language> &languages()
 {
     static const std::vector<Language> all = [] {
         std::vector<Language> list;
-        for (const LanguageFile *f = languageFiles; f->code; f++) list.emplace_back(f->code, f->text);
+        for (const EmbeddedFile *f = languageFiles; f->name; f++) list.emplace_back(f->name, f->text);
         auto name = [](const Language &l) { const auto n = l.texts().find("language"); return n == l.texts().end() ? l.code() : n->second; };
         std::sort(list.begin(), list.end(), [name](const Language &a, const Language &b) { return name(a) < name(b); });
         return list;

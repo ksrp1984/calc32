@@ -59,6 +59,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   # The shared code is the same on every system: other compilers, other standard libraries, another processor (macOS: ARM)
+  # Windows also builds its own window
   windows:
     runs-on: windows-latest
     steps: &shared-code
@@ -69,10 +70,16 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$(brew --prefix)" >> "$GITHUB_ENV"
       - name: Build
         run: |
-          cmake -S . -B build -DBUILD_GUI=OFF
+          cmake -S . -B build -DBUILD_GUI=${{ runner.os == 'Windows' }}
           cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --verbose
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: build/Release/calc32.exe
+          if-no-files-found: error
 
   # A release does not wait for this one: GitHub does not always have a free macOS machine
   macos:

@@ -1665,12 +1665,25 @@ TEST_CASE("places of the controls")
         const std::map<int, Place> others = {
             { IDC_TEXT_OUTPUT, { 8, 2, 503, 40 } }, { IDC_TEXT_PARENT, { 153, 83, 30, 29 } }, { IDC_TEXT_MEMORY, { 208, 83, 30, 29 } },
             { IDC_BUTTON_BACK, { 292, 83, 71, 32 } }, { IDC_BUTTON_CE, { 366, 83, 71, 32 } }, { IDC_BUTTON_CANC, { 441, 83, 71, 32 } },
-            { IDC_RADIO_HEX, { 13, 53, 55, 18 } }, { IDC_RADIO_DEC, { 68, 53, 54, 18 } }, { IDC_RADIO_OCT, { 122, 53, 55, 18 } }, { IDC_RADIO_BIN, { 177, 53, 62, 18 } },
-            { IDC_CHECK_INV, { 13, 88, 68, 18 } }, { IDC_CHECK_HYP, { 81, 88, 64, 18 } },
-            { IDC_RADIO_DEG, { 248, 53, 89, 18 } }, { IDC_RADIO_RAD, { 337, 53, 89, 18 } }, { IDC_RADIO_GRAD, { 426, 53, 84, 18 } },
-            { IDC_RADIO_QWORD, { 248, 53, 66, 18 } }, { IDC_RADIO_DWORD, { 314, 53, 66, 18 } }, { IDC_RADIO_WORD, { 380, 53, 66, 18 } }, { IDC_RADIO_BYTE, { 446, 53, 64, 18 } } };
+            { IDC_RADIO_HEX, { 18, 52, 55, 19 } }, { IDC_RADIO_DEC, { 73, 52, 54, 19 } }, { IDC_RADIO_OCT, { 127, 52, 55, 19 } }, { IDC_RADIO_BIN, { 182, 52, 57, 19 } },
+            { IDC_CHECK_INV, { 18, 88, 68, 19 } }, { IDC_CHECK_HYP, { 86, 88, 59, 19 } },
+            { IDC_RADIO_DEG, { 253, 52, 89, 19 } }, { IDC_RADIO_RAD, { 342, 52, 89, 19 } }, { IDC_RADIO_GRAD, { 431, 52, 79, 19 } },
+            { IDC_RADIO_QWORD, { 253, 52, 64, 19 } }, { IDC_RADIO_DWORD, { 317, 52, 64, 19 } }, { IDC_RADIO_WORD, { 381, 52, 65, 19 } }, { IDC_RADIO_BYTE, { 446, 52, 64, 19 } } };
         for (const auto &o : others) { INFO("control " << o.first); CHECK(place(scientific, o.first) == o.second); }
         CHECK(frames(scientific) == std::vector<Place> { { 8, 47, 233, 29 }, { 8, 83, 139, 29 }, { 243, 47, 269, 29 } });
+        for (const Control &c : scientific.controls) {      // in the middle of the frame, not at its left side
+            if (c.kind != Kind::Radio && c.kind != Kind::Check) continue;
+            INFO("control " << c.id);
+            int found = 0;
+            for (const Place &f : frames(scientific)) {
+                if (c.rect.x < f[0] || c.rect.x >= f[0] + f[2] || c.rect.y < f[1] || c.rect.y >= f[1] + f[3]) continue;
+                CHECK(2 * c.rect.y + c.rect.h == 2 * f[1] + f[3]);
+                CHECK(c.rect.x - f[0] >= 10);
+                CHECK(c.rect.x + c.rect.w < f[0] + f[2]);
+                found++;
+            }
+            CHECK(found == 1);
+        }
 
         const struct { int layout, width, height; int x[6], y[4]; std::map<int, Place> others; } small[] = {
             { LAYOUT_STANDARD, 279, 244, { 8, 59, 102, 145, 188, 231 }, { 95, 131, 167, 203 }, {

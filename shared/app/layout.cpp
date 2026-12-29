@@ -54,18 +54,27 @@ calc32::Role role(int id)
     }
 }
 
-// Radio buttons and check boxes extend to their right neighbour or to the group frame
-int rightEdge(const Dialog &d, const Item &a)
+// A GROUPBOX draws its frame below the top edge
+calc32::Rect frameOf(const Item &group) { return { dx(group.x), dy(group.y) + dy(4), dx(group.w), dy(group.h) - dy(4) }; }
+
+// Radio buttons and check boxes: in the middle of their frame, a bit further from its left side than in ReactOS. They extend to their right neighbour or to the frame
+calc32::Rect markPlace(const Dialog &d, const Item &a)
 {
-    int right = d.w;
+    const int shift = 5;
+    calc32::Rect frame {};
+    int right = 0;
     for (int i = 0; i < d.count; i++) {
         const Item &b = d.items[i];
         const bool inside = b.kind == GROUP && a.x >= b.x && a.x < b.x + b.w && a.y >= b.y && a.y < b.y + b.h;
-        if (inside) right = std::min(right, b.x + b.w - 1);
-        const bool sameSet = core_visible(a.id) == core_visible(b.id);      // degrees and bytes replace each other
-        if (b.kind == a.kind && b.y == a.y && b.x > a.x && sameSet) right = std::min(right, b.x);
+        if (inside) { frame = frameOf(b); right = dx(b.x + b.w - 1); }
     }
-    return dx(right);
+    for (int i = 0; i < d.count; i++) {
+        const Item &b = d.items[i];
+        const bool sameSet = core_visible(a.id) == core_visible(b.id);      // degrees and bytes replace each other
+        if (b.kind == a.kind && b.y == a.y && b.x > a.x && sameSet) right = std::min(right, dx(b.x) + shift);
+    }
+    const int x = dx(a.x) + shift;
+    return { x, frame.y + 5, right - x, frame.h - 10 };
 }
 
 calc32::Menu item(int id, const std::string &text, const char *shortcut = nullptr)
@@ -87,9 +96,9 @@ calc32::Control control(const Dialog &d, const Item &i, const Language &lang)
     calc32::Control c = { i.id, Kind::Label, lang(i.text), { dx(i.x), dy(i.y), dx(i.w), dy(i.h) }, calc32::Role::Plain, {} };
     switch (i.kind) {
     case BUTTON: c.kind = Kind::Button; c.role = role(i.id); break;
-    case RADIO:  c.kind = Kind::Radio;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
-    case CHECK:  c.kind = Kind::Check;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
-    case GROUP:  c.kind = Kind::Frame;  c.rect.y += dy(4); c.rect.h -= dy(4); break;    // a GROUPBOX draws its frame below the top edge
+    case RADIO:  c.kind = Kind::Radio;  c.rect = markPlace(d, i); break;
+    case CHECK:  c.kind = Kind::Check;  c.rect = markPlace(d, i); break;
+    case GROUP:  c.kind = Kind::Frame;  c.rect = frameOf(i); break;
     case LTEXT:  c.rect.w = dx(140); c.rect.y -= 2; c.rect.h += 4; break;               // room for the font of a desktop
     case CTEXT:  c.kind = Kind::Indicator; break;
     case RTEXT:  c.kind = Kind::Display; c.menu = displayMenu(lang); break;

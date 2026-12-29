@@ -10,7 +10,9 @@
 | `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
 | `shared/app/` | Behaviour of the window without a window library; `resources.inc` has the pages of ReactOS Calc |
 | `shared/languages/` | The languages of the interface, one file each |
+| `shared/themes/` | The themes, one style sheet each, for all frontends |
 | `frontends/qt/` | The Qt frontend: draws what `shared/app` tells it and reports what the user does |
+| `frontends/winapi/` | The same for Windows, with nothing but the Windows API: one `calc32.exe`, no Qt |
 | `tests/`, `tools/` | Tests; `tests/reactos-engine/` holds the original `double` engine for comparison, with a stand-in for `windows.h` |
 
 Everything in `shared/` uses only standard C and C++: no operating system, no window library, no compiler extensions.
@@ -38,12 +40,31 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 (`ln 1e9999` returned 0), the sign of `arctan` of huge numbers and of `(-2)^(6/2)`, and hanging on `sin 1e9999`
 (arguments above 1e100 give "Error").
 
+## The Windows frontend
+
+It is built on Windows by default (`-DFRONTEND=qt` chooses Qt there):
+
+    cmake -S . -B build
+    cmake --build build --config Release
+
+| File | Contents |
+|---|---|
+| `mainwindow.cpp` | The windows, controls, menus and keys: implements `Window` |
+| `draw.cpp` | How everything looks |
+| `history.cpp` | The panel of the history |
+| `system.cpp` | Clipboard, settings (`HKCU\Software\calc32`), what the system prefers |
+
+Buttons, the display and the lists are controls of Windows; it lets the program draw them (`WM_DRAWITEM`). The title bar and the height of the menu bar
+belong to the system. `tests/test_winapi.cpp` sends the window the same messages as Windows does. It also runs under Wine.
+
 ## Themes
 
 `Options -> Theme`: Light (default), Classic, Dark, Modern dark, Modern light. The choice is saved. `shared/app` knows no colours: `Window::themes()` tells which themes a
 frontend has, and every button has a `Role`, the group it belongs to.
 
-In Qt a theme is a file, `frontends/qt/themes/*.qss`. Every file there becomes a part of the program and an item of the menu.
+A theme is a file, `shared/themes/*.qss`. Every file there becomes a part of the program and an item of the menu, in every frontend.
+Qt understands these files by itself. For the Windows API `shared/app/stylesheet.cpp` reads them and answers one question: how does this
+part look in this state? Only `frontends/winapi/draw.cpp` asks it; the rest of that frontend knows no colours.
 
 * It begins with the block `Theme`: the title, the Qt style, and the colours for everything that Qt paints by itself, such as menus and lists.
   Qt passes over this block; `theme.cpp` reads it. The rules can use these colours: `palette(window)`, `palette(base)`, `palette(text)`,
@@ -71,8 +92,8 @@ Hex Dec Oct Bin and others, `QFrame[role="indicator"]` the small fields for M an
 
 The title in the menu is `theme.<name of the file>` in `shared/languages`; without one it is `name` of the file.
 
-`Options -> Scale`: the values are in `scales[]` in `shared/app/layout.h`. `main.cpp` puts the saved one into `QT_SCALE_FACTOR`;
-Qt reads it only at start, hence the restart.
+`Options -> Scale`: the values are in `scales[]` in `shared/app/layout.h`. In Qt `main.cpp` puts the saved one into `QT_SCALE_FACTOR`;
+Qt reads it only at start, hence the restart. On Windows it multiplies the scale of the monitor.
 The title bar is drawn by the window manager and is not affected.
 
 ## Constants

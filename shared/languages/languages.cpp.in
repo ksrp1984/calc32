@@ -1,6 +1,0 @@
-// Made by CMake from the files of shared/languages
-namespace calc32 {
-struct LanguageFile { const char *code, *text; };
-extern const LanguageFile languageFiles[] = {
-@LANGUAGES@    { nullptr, nullptr } };
-}
