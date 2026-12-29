@@ -15,7 +15,7 @@ See [development.md](https://github.com/ksrp1984/calc32/blob/main/docs/developme
 
 **Installation**
 
-* Windows 10 / 11 (64-bit): download `calc32.exe` below and start it. The file is not signed, so Windows may ask before the first start.
+* Windows 10 (version 1607 or later) / 11, 64-bit: download `calc32.exe` below and start it. The file is not signed, so Windows may ask before the first start.
 * Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 
       sudo apt install ./calc32_*_amd64.deb
