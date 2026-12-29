@@ -55,4 +55,4 @@ QPushButton[role="bit"]:hover { border: 1px solid #0078D7; }
 QPushButton[role="bit"]:disabled { background: #EDEDED; color: #B0B0B0; }
 QLabel[role="bit-number"] { color: #5C5C5C; }
 
-#expression { color: #5C5C5C; border-color: palette(window); }
+#expression { color: #5C5C5C; border-color: #C8C8C8; }
