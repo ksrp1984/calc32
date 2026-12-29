@@ -2,7 +2,7 @@
 
 # Calc32
 
-Классический калькулятор в стиле Windows XP для Linux.
+Классический калькулятор в стиле Windows XP для Linux (Qt) и Windows (один файл на чистом Windows API).
 
 <img src="docs/light.ru.png" width="810" alt="Светлая тема: обычный и инженерный режимы, как в Windows XP">
 
@@ -27,6 +27,9 @@
 
 ## Установка
 
+**Windows** 10 / 11 (64 бита): скачайте `calc32.exe` со страницы [Releases](https://github.com/ksrp1984/calc32/releases) и запустите,
+устанавливать ничего не нужно. Файл не подписан, поэтому Windows может переспросить при первом запуске. Настройки хранятся в реестре: `HKEY_CURRENT_USER\Software\calc32`.
+
 **Пакет** для Debian 12 / 13 и Ubuntu 24.04 (amd64), подходит для любого рабочего стола: скачайте `.deb` со страницы
 [Releases](https://github.com/ksrp1984/calc32/releases) и выполните
 
@@ -42,6 +45,8 @@
 
 Только для себя, без sudo: `cmake --install build --prefix ~/.local`.
 Попробовать без установки: `./build/calc32`. Если Qt 6 нет, берётся Qt 5 (`qtbase5-dev`); под Wayland её меню сбиваются при масштабе не 100%.
+
+В Windows те же команды сборки дают `calc32.exe`: см. [development.md](docs/development.md#the-windows-frontend).
 
 Удалить: `sudo cmake --build build --target uninstall` (папку `build` сохраните, по ней работает удаление).
 
@@ -67,7 +72,7 @@ Calc32 начинался как порт калькулятора [ReactOS](htt
 Вычисления выполняет [Ratpack](https://github.com/microsoft/calculator) - библиотека точной арифметики
 из калькулятора Windows, открытая Microsoft.
 
-Всё остальное - окно на Qt, темы, обёртку над Ratpack, тесты, значок и установку, а также сам перенос кода
+Всё остальное - окна на Qt и на Windows API, темы, обёртку над Ratpack, тесты, значок и установку, а также сам перенос кода
 ReactOS - написал Claude (ИИ-модель компании Anthropic) по просьбам и замечаниям владельца проекта,
 который ставил задачи, проверял программу на своей системе и находил ошибки.
 

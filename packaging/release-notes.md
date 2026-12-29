@@ -1,21 +1,17 @@
-**New:**
-
-* Two flat themes in the manner of newer Windows calculators: Modern light and Modern dark (`Options -> Theme`). The buttons are where they were.
-* French interface. It is chosen by itself if the system is French; corrections by native speakers are welcome.
-* The digits A to F can be typed on a Russian keyboard in Hex, without switching the layout.
-* Unit conversion: metric horsepower (735.5 W), next to the British one.
+**New: Calc32 for Windows.** One file, `calc32.exe`, made with nothing but the Windows API. It has the same modes, themes, languages, history
+and bits as the version for Linux, and the same calculation.
 
 **Changed:**
 
-* The history is closer to the buttons, by the same distance in all modes.
-* The themes and the languages in the menu are in another order: light first, then by name of the file; languages by their names.
+* Hex, Dec, Degrees, Inv and the others stand in the middle of their frames, not at the left side.
+* Modern light and Modern dark: the memory buttons can be told from the window, and there is a line between the expression and the number.
 
-**For those who build it themselves:** a language is one text file in `shared/languages`, a theme is one style sheet in `frontends/qt/themes`.
-Put a file there, build, and it is in the menu. See [development.md](https://github.com/ksrp1984/calc32/blob/main/docs/development.md#a-new-language).
+**For those who build it themselves:** the themes have moved to `shared/themes`; both versions use the same files.
+See [development.md](https://github.com/ksrp1984/calc32/blob/main/docs/development.md).
 
-The calculation is now checked against about 6500 examples recorded from the calculator of Windows XP, twice as many as before: F-E, dms,
-radians, grads and statistics give the same result to the last digit.
+**Installation**
 
-**Installation** on Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
+* Windows 10 / 11 (64-bit): download `calc32.exe` below and start it. The file is not signed, so Windows may ask before the first start.
+* Debian 12 / 13 and Ubuntu 24.04 (amd64): download the `.deb` below and run
 
-    sudo apt install ./calc32_*_amd64.deb
+      sudo apt install ./calc32_*_amd64.deb

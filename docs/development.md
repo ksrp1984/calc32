@@ -203,7 +203,7 @@ The names of the program in the menu of the desktop are in `res/calc32.desktop`.
 
 The package works with the same or a newer Qt than it was built with, so GitHub Actions (`.github/workflows/build.yml`) builds it
 on Debian 12, then installs, starts and removes it on Debian 12, Debian 13 and Ubuntu 24.04.
-Pushing a tag such as `v1.0` creates a draft release with the package and the text of `packaging/release-notes.md`. The version comes from `project()` in `CMakeLists.txt`.
+Pushing a tag such as `v1.0` creates a draft release with the package, `calc32.exe` and the text of `packaging/release-notes.md`. The version comes from `project()` in `CMakeLists.txt`.
 
 ## Documentation
 
