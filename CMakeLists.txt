@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(calc32 VERSION 1.4.1 LANGUAGES C CXX)
+project(calc32 VERSION 1.5 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -129,7 +129,7 @@ set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/fix-permissio
 set(CPACK_PACKAGE_CONTACT "ksrp1984 <73793780+ksrp1984@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "classic Windows XP-style calculator")
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Standard and scientific modes, Hex/Oct/Bin, statistics and unit conversion
-with 32-digit precision. Light, dark and classic themes,
+with 32-digit precision. Light, dark, classic and modern themes,
 English, French and Russian interface.")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION math)

@@ -8,6 +8,8 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 
 <img src="docs/dark.png" width="810" alt="Dark theme: scientific mode with the expression line, the history and the bits of the number">
 
+<img src="docs/modern.png" width="810" alt="The modern themes: light, standard mode, and dark, scientific mode">
+
 ## Features
 
 * Standard and scientific modes, Hex / Oct / Bin, statistics, unit conversion
