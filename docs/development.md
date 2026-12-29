@@ -40,7 +40,7 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 
 ## Themes
 
-`Options -> Theme`: Light (default), Classic, Dark. The choice is saved. `shared/app` knows no colours: `Window::themes()` tells which themes a
+`Options -> Theme`: Light (default), Classic, Dark, Modern dark, Modern light. The choice is saved. `shared/app` knows no colours: `Window::themes()` tells which themes a
 frontend has, and every button has a `Role`, the group it belongs to.
 
 In Qt a theme is a file, `frontends/qt/themes/*.qss`. Every file there becomes a part of the program and an item of the menu.
@@ -51,7 +51,7 @@ In Qt a theme is a file, `frontends/qt/themes/*.qss`. Every file there becomes a
 * The rest is a [Qt style sheet](https://doc.qt.io/qt-6/stylesheet-syntax.html). `QPushButton` is for all buttons, a group changes what is
   different: `QPushButton[role="digit"]`. If a button has neither a background nor a border of its own, the Qt style draws it. Of two rules that
   are equally exact the later one counts, so `QPushButton:disabled` comes after the groups.
-* A theme sets colours, gradients, borders and round corners. Sizes, margins and fonts are the same in all themes; the tests refuse them in a theme.
+* A theme sets colours, gradients, borders and round corners. `font-weight` is allowed, too. Sizes, margins and fonts are the same in all themes; the tests refuse them in a theme.
 
 | Role | Buttons |
 |---|---|
@@ -66,6 +66,8 @@ In Qt a theme is a file, `frontends/qt/themes/*.qss`. Every file there becomes a
 | `bit` | the bits of the number; `:checked` is 1 |
 
 `QLabel[role="bit-number"]` are the small numbers next to the bits, `#expression` is the line above the number, its border the thin line below it.
+`QLabel[number="true"]` is the number itself, `QFrame[role="field"]` the field around it and the history, `QFrame[role="group"]` the frames around
+Hex Dec Oct Bin and others, `QFrame[role="indicator"]` the small fields for M and the parentheses. `QComboBox` are the lists of the conversion mode.
 
 The title in the menu is `theme.<name of the file>` in `shared/languages`; without one it is `name` of the file.
 

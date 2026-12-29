@@ -34,6 +34,7 @@ std::vector<calc32::Theme> MainWindow::themes() const
 
 void MainWindow::setTheme(const std::string &key)
 {
+    if (QWidget *lcd = control(IDC_TEXT_OUTPUT)) lcd->setFont(QFont());     // or a bold one would stay
     applyTheme(fromUtf8(key));
     if (control(IDC_TEXT_OUTPUT)) fitDisplayFont();             // a new style sheet resets the fonts of the controls
 }
@@ -44,6 +45,8 @@ QLabel *MainWindow::createDisplay(const calc32::Control &c, QWidget *parent)
 {
     auto *l = new QLabel(parent);
     l->setFrameStyle(QFrame::Panel | QFrame::Sunken);
+    l->setProperty("role", QStringLiteral("field"));
+    l->setProperty("number", true);                             // for a theme with a bold one
     l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     l->setAutoFillBackground(true);
     l->setBackgroundRole(QPalette::Base);
@@ -64,6 +67,8 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
     const int height = 18;                                      // with the thin line below it
     auto *frame = new QFrame(number->parentWidget());
     frame->setFrameStyle(number->frameStyle());
+    frame->setProperty("role", number->property("role"));
+    number->setProperty("role", QVariant());
     frame->setBackgroundRole(QPalette::Base);
     frame->setAutoFillBackground(true);
     frame->setGeometry(field);
@@ -87,6 +92,7 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
 // The list draws the background, not its viewport: at 110% that one gets a pixel larger and would cover the frame
 static void drawBackground(QListWidget *list)
 {
+    list->setProperty("role", QStringLiteral("field"));
     list->viewport()->setAutoFillBackground(false);
     list->setAutoFillBackground(true);
     list->setBackgroundRole(QPalette::Base);
@@ -142,6 +148,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
     case Kind::Frame: {
         auto *f = new QFrame(parent);
         f->setFrameStyle(QFrame::Box | QFrame::Sunken);
+        f->setProperty("role", QStringLiteral("group"));
         f->lower();
         w = f;
         break;
@@ -166,7 +173,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
         auto *l = new QLabel(text, parent);
         if (c.kind == Kind::Indicator) l->setFrameStyle(QFrame::Panel | QFrame::Sunken);
         l->setAlignment((c.kind == Kind::Indicator ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter);
-        l->setProperty("role", QString::fromLatin1(roleName(c.role)));
+        l->setProperty("role", c.kind == Kind::Indicator ? QStringLiteral("indicator") : QString::fromLatin1(roleName(c.role)));
         w = l;
         break;
     }
@@ -364,6 +371,8 @@ void MainWindow::fitDisplayFont()
 {
     auto *lcd = qobject_cast<QLabel *>(control(IDC_TEXT_OUTPUT));
     QFont f = font();
+    lcd->ensurePolished();
+    f.setWeight(lcd->font().weight());                              // a theme can make it bold
     for (int px = DISPLAY_FONT; px >= DISPLAY_FONT_MIN; px--) {
         f.setPixelSize(px);
         if (QFontMetrics(f).horizontalAdvance(lcd->text()) <= lcd->contentsRect().width() - 2 * lcd->margin() - 2) break;

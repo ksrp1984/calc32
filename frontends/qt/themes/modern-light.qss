@@ -1,0 +1,58 @@
+Theme {
+    name: "Modern light";
+    style: Fusion;
+    window: #E6E6E6;
+    base: #FFFFFF;
+    text: #000000;
+    disabled-text: #A0A0A0;
+    highlight: #0078D7;
+    highlighted-text: #FFFFFF;
+    link: #0066B4;
+}
+
+/* Flat: no frames, the groups differ by the shade of their keys */
+QPushButton { background: #DADADA; border: 0px; color: palette(text); }
+QPushButton:hover { background: #C6C6C6; }
+QPushButton:pressed { background: #B4B4B4; }
+QPushButton[role="digit"] { background: #FAFAFA; font-weight: bold; }
+QPushButton[role="digit"]:hover { background: #D5D5D5; }
+QPushButton[role="digit"]:pressed { background: #BEBEBE; }
+QPushButton[role="function"], QPushButton[role="simple"], QPushButton[role="statistics"], QPushButton[role="clear"] { background: #F0F0F0; }
+QPushButton[role="function"]:hover, QPushButton[role="simple"]:hover, QPushButton[role="statistics"]:hover, QPushButton[role="clear"]:hover { background: #C6C6C6; }
+QPushButton[role="function"]:pressed, QPushButton[role="simple"]:pressed, QPushButton[role="statistics"]:pressed, QPushButton[role="clear"]:pressed { background: #B4B4B4; }
+QPushButton[role="memory"] { background: palette(window); font-weight: normal; }
+QPushButton[role="memory"]:hover { background: #C6C6C6; }
+QPushButton[role="memory"]:pressed { background: #B4B4B4; }
+QPushButton[role="operator"]:hover, QPushButton[role="equals"]:hover { background: #0078D7; color: #FFFFFF; }
+QPushButton[role="operator"]:pressed, QPushButton[role="equals"]:pressed { background: #005A9E; color: #FFFFFF; }
+QPushButton:disabled { background: #E9E9E9; color: #A0A0A0; }
+QPushButton[role="digit"]:disabled { background: #EDEDED; }
+QPushButton[role="memory"]:disabled { background: palette(window); }
+
+QFrame[role="field"] { background: palette(window); border: 1px solid #E6E6E6; }
+QFrame[role="group"] { border: 1px solid #D2D2D2; }
+QFrame[role="indicator"] { border: 1px solid #D2D2D2; }
+QLabel[number="true"] { font-weight: bold; }
+
+QComboBox { background: #FAFAFA; border: 1px solid #B4B4B4; color: palette(text); }
+QComboBox:hover { border-color: #666666; }
+QComboBox::drop-down { border: 0px; }
+QComboBox::down-arrow { border-left: 4px solid #FAFAFA; border-right: 4px solid #FAFAFA; border-top: 5px solid #666666; }
+
+QRadioButton::indicator, QCheckBox::indicator { background: palette(window); border: 1px solid #666666; }
+QRadioButton::indicator { border-radius: 6px; }
+QRadioButton::indicator:hover, QCheckBox::indicator:hover { border-color: #0078D7; }
+QRadioButton::indicator:checked {
+    background: qradialgradient(cx:0.5,cy:0.5,radius:0.5,fx:0.5,fy:0.5, stop:0 #0078D7, stop:0.55 #0078D7, stop:0.65 #E6E6E6, stop:1 #E6E6E6);
+    border-color: #0078D7;
+}
+QCheckBox::indicator:checked { background: #0078D7; border-color: #0078D7; }
+
+/* The bits of the number. One that cannot be pressed recedes into the window */
+QPushButton[role="bit"] { background: #FAFAFA; border: 0px; border-radius: 0px; color: #404040; }
+QPushButton[role="bit"]:checked { background: #0078D7; color: palette(highlighted-text); }
+QPushButton[role="bit"]:hover { border: 1px solid #0078D7; }
+QPushButton[role="bit"]:disabled { background: #EDEDED; color: #B0B0B0; }
+QLabel[role="bit-number"] { color: #5C5C5C; }
+
+#expression { color: #5C5C5C; border-color: palette(window); }

@@ -37,6 +37,8 @@ menu.about = &About Calc32
 theme.light = Light
 theme.dark = Dark
 theme.classic = Classic
+theme.modern-light = Modern light
+theme.modern-dark = Modern dark
 
 # The window; there is little room
 button.back = Back

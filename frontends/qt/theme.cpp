@@ -93,6 +93,8 @@ void applyTheme(const QString &key)
         css += QStringLiteral("QMessageBox QPushButton { min-width: 57px; padding: 4px 8px; }");
     if (theme->css.contains(QLatin1String("::indicator")))
         css += QStringLiteral("QRadioButton::indicator, QCheckBox::indicator { width: 11px; height: 11px; }");
+    if (theme->css.contains(QLatin1String("::down-arrow")))     // a triangle made of three borders
+        css += QStringLiteral("QComboBox::drop-down { width: 20px; } QComboBox::down-arrow { width: 0px; height: 0px; }");
     qApp->setStyleSheet(css + theme->css);
     limitFonts();                                       // the style sheet has brought back the fonts of the desktop
 

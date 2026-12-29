@@ -39,6 +39,8 @@ menu.about = &О программе
 theme.light = Светлая
 theme.dark = Тёмная
 theme.classic = Классическая
+theme.modern-light = Современная светлая
+theme.modern-dark = Современная тёмная
 
 # The window; there is little room
 button.back = Back

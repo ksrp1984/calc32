@@ -806,13 +806,13 @@ private slots:
     // A file of frontends/qt/themes: a style and all colours for Qt, then rules that are about the look only
     void themeFiles()
     {
-        QVERIFY(themes().size() >= 3);
+        QVERIFY(themes().size() >= 5);
         for (int i = 0; i < 3; i++) QCOMPARE(themes()[i].key, QLatin1String(colours[i].key));
         const QStringList allowed = { "background", "color", "border", "border-color", "border-radius", "border-style", "border-width",
-            "border-top", "border-right", "border-bottom", "border-left" };
-        const QStringList roles = { "digit", "operator", "equals", "function", "simple", "memory", "clear", "statistics", "bit", "bit-number" };
+            "border-top", "border-right", "border-bottom", "border-left", "font-weight" };
+        const QStringList roles = { "digit", "operator", "equals", "function", "simple", "memory", "clear", "statistics", "bit", "bit-number", "field", "group", "indicator" };
         const QStringList block = { "base", "disabled-text", "highlight", "highlighted-text", "link", "name", "style", "text", "window" };
-        const QStringList widgets = { "QPushButton", "QLabel", "QRadioButton", "QCheckBox", "#expression" };
+        const QStringList widgets = { "QPushButton", "QLabel", "QRadioButton", "QCheckBox", "QFrame", "QComboBox", "#expression" };
         for (const Theme &theme : themes()) {
             const QByteArray file = theme.key.toUtf8();
             QVERIFY2(!theme.name.isEmpty(), file);
@@ -879,6 +879,29 @@ private slots:
         QCOMPARE(warnings, 0);
     }
 
+    // Modern light has a bold number, and it is not cut off; the next theme must not keep it
+    void boldNumber()
+    {
+        int modern = -1;
+        for (int t = 0; t < int(themes().size()); t++) if (themes()[t].key == QLatin1String("modern-light")) modern = t;
+        QVERIFY(modern >= 0);
+        for (const bool line : { false, true }) for (int l = 0; l < 3; l++) {
+            open(l, "ru", modern);
+            if (line) app->command(calc32::IDM_EXPRESSION);
+            auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QVERIFY(number->font().bold());
+            const int size = number->fontInfo().pixelSize();
+            app->command(calc32::IDM_THEME_FIRST + Light);
+            QVERIFY(!number->font().bold());
+            QCOMPARE(number->fontInfo().pixelSize(), size);
+            app->command(calc32::IDM_THEME_FIRST + modern);
+            QVERIFY(number->font().bold());
+            click(QStringLiteral("1 / 3 neg = / 1 0 0 0 0 0 0 0 ="));
+            QVERIFY(lcd().size() >= 36);                                    // as long as a number can be
+            QVERIFY(number->font().bold() && number->fontMetrics().horizontalAdvance(number->text()) <= number->contentsRect().width() - 2 * number->margin());
+        }
+    }
+
     // every group of buttons has a name of its own for the style sheets
     void groupsOfButtons()
     {
@@ -891,6 +914,15 @@ private slots:
         int numbers = 0;
         for (const QLabel *l : w->centralWidget()->findChildren<QLabel *>()) numbers += l->property("role").toString() == QLatin1String("bit-number");
         QCOMPARE(numbers, 8);
+        QCOMPARE(w->control(IDC_TEXT_OUTPUT)->property("role").toString(), QStringLiteral("field"));
+        QCOMPARE(w->control(IDC_TEXT_MEMORY)->property("role").toString(), QStringLiteral("indicator"));
+        triggerMenu(QStringLiteral("Строка выражения"));                // then the frame around both is the field
+        QVERIFY(w->control(IDC_TEXT_OUTPUT)->property("role").isNull() && w->control(IDC_TEXT_OUTPUT)->parentWidget()->property("role").toString() == QLatin1String("field"));
+        triggerMenu(QStringLiteral("Журнал"));
+        QCOMPARE(w->control(calc32::IDC_LIST_HISTORY)->property("role").toString(), QStringLiteral("field"));
+        int groups = 0;
+        for (const QFrame *f : w->centralWidget()->findChildren<QFrame *>()) groups += f->property("role").toString() == QLatin1String("group");
+        QCOMPARE(groups, 3);
         open(LAYOUT_CONVERSION);
         QCOMPARE(w->control(IDC_BUTTON_CONVERT)->property("role").toString(), QString());
     }
