@@ -25,9 +25,16 @@ MainWindow::~MainWindow()
 
 QDialog *MainWindow::statDialog() const { return m_stat; }
 
-void MainWindow::setTheme(const calc32::Theme &theme)
+std::vector<calc32::Theme> MainWindow::themes() const
 {
-    applyTheme(theme);
+    std::vector<calc32::Theme> list;
+    for (const Theme &t : ::themes()) list.push_back({ t.key.toStdString(), t.name.toStdString() });
+    return list;
+}
+
+void MainWindow::setTheme(const std::string &key)
+{
+    applyTheme(fromUtf8(key));
     if (control(IDC_TEXT_OUTPUT)) fitDisplayFont();             // a new style sheet resets the fonts of the controls
 }
 
@@ -50,7 +57,7 @@ QLabel *MainWindow::createDisplay(const calc32::Control &c, QWidget *parent)
     return l;
 }
 
-// The small line above the number: another label, and one frame around both. Its font and colours are in theme.cpp
+// The small line above the number: another label, and one frame around both. Its font is in theme.cpp, its colours in the themes
 void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &menu)
 {
     const QRect field = number->geometry();
@@ -413,7 +420,7 @@ bool MainWindow::event(QEvent *e)
 {
     const QEvent::Type t = e->type();
     if (t == QEvent::ThemeChange || t == QEvent::StyleChange || t == QEvent::ApplicationPaletteChange || t == QEvent::ApplicationFontChange)
-        QTimer::singleShot(0, this, [this] { if (auto *theme = lostTheme()) setTheme(*theme); });       // now Qt is still busy with the change
+        QTimer::singleShot(0, this, [this] { const QString theme = lostTheme(); if (!theme.isEmpty()) setTheme(theme.toStdString()); });       // now Qt is still busy with the change
     return QMainWindow::event(e);
 }
 

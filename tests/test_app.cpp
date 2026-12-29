@@ -2,7 +2,6 @@
 #include "app.h"
 #include "constants.h"
 #include "layout.h"
-#include "themes.h"
 #include "calc_core.h"
 #include "catch_amalgamated.hpp"
 #include "keys.h"
@@ -19,8 +18,13 @@
 using namespace calc32;
 
 namespace {
+// Ocean is not in the files of the languages
+const std::vector<Theme> someThemes = { { "light", "Light" }, { "classic", "Classic" }, { "dark", "Dark" }, { "ocean", "Ocean" } };
+const int themeCount = int(someThemes.size());
+
 struct FakeWindow : Window {
     Events *events = nullptr;
+    std::vector<Theme> available = someThemes;
     std::string theme, about, selection, question;
     bool answer = false;
     int restarts = 0;
@@ -33,7 +37,8 @@ struct FakeWindow : Window {
     std::vector<int> flashed;
 
     void setEvents(Events *e) override { events = e; }
-    void setTheme(const Theme &t) override { theme = t.key; }
+    std::vector<Theme> themes() const override { return available; }
+    void setTheme(const std::string &key) override { theme = key; }
     void buildForm(Form form, const Page &page) override
     {
         if (form == Form::Main) { main = page; builds++; }
@@ -162,7 +167,7 @@ TEST_CASE("start")
         CHECK(c.window.theme == "dark");
         CHECK(c.inMenu("Scientific"));
         CHECK(c.checked(IDM_VIEW_GROUP));
-        CHECK(c.checked(IDM_THEME_FIRST + 1));
+        CHECK(c.checked(IDM_THEME_FIRST + 2));
         CHECK_FALSE(c.checked(IDM_THEME_FIRST));
         CHECK(c.checked(IDM_LANGUAGE_FIRST + 1));
     }
@@ -455,7 +460,7 @@ TEST_CASE("menu")
 TEST_CASE("menu height")
 {
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
-        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian));
+        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian), someThemes);
         const bool constants = layout == LAYOUT_SCIENTIFIC;
         REQUIRE(bar.size() == (constants ? 5 : 4));
         const Menu &options = bar[bar.size() - 2];
@@ -499,7 +504,7 @@ TEST_CASE("access keys of the menus")
 {
     CHECK((accessKey("D&word") == accessKey("&Word") && accessKey("&Édit") == accessKey("d&é") && accessKey("&Ж") == accessKey("&ж")));
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (const Language &l : languages())
-        differentLetters(menuBar(layout, decimal, l), l.code() + ", menu bar");
+        differentLetters(menuBar(layout, decimal, l, someThemes), l.code() + ", menu bar");
 }
 
 // The files of shared/languages. English has every text; another language may have the same keys only, and here it must have all of them
@@ -524,7 +529,7 @@ TEST_CASE("the languages")
         for (const auto &t : l.texts()) { INFO("text " << t.first); CHECK((english.count(t.first) || t.first == "hex")); }
         // no key is without a text in the window
         for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) {
-            std::vector<Menu> all = menuBar(layout, decimal, l);
+            std::vector<Menu> all = menuBar(layout, decimal, l, someThemes);
             std::vector<std::string> shown = { aboutText(l, "Qt") };
             const Page main = mainPage(layout, l, true, true, true), statistics = statisticsPage(l);
             for (const Page *page : { &main, &statistics }) { shown.push_back(page->title); for (const Control &c : page->controls) shown.push_back(c.text); }
@@ -636,17 +641,16 @@ TEST_CASE("the items of the menus")
         { IDM_BITS, { "&Bits of the number\tCtrl+B", "&Биты числа\tCtrl+B" } },
         { IDM_LANGUAGE_FIRST, { "Same as system", "Как в системе" } },      { IDM_LANGUAGE_FIRST + 1, { "English", "English" } } };
     for (int i = 1; i <= languageCount; i++) texts[IDM_LANGUAGE_FIRST + i] = { languages()[i - 1]("language"), languages()[i - 1]("language") };
-    const Texts themeNames[] = { { "Light", "Светлая" }, { "Dark", "Тёмная" }, { "Classic", "Классическая" } };
+    const Texts themeNames[] = { { "Light", "Светлая" }, { "Classic", "Классическая" }, { "Dark", "Тёмная" }, { "Ocean", "Ocean" } };
     const char *const scaleNames[] = { "100%", "125%", "150%", "200%" };
-    const char *const themeKeys[] = { "light", "dark", "classic" };                         // as they are saved
-    REQUIRE((themeCount == 3 && scaleCount == 4));
-    for (int i = 0; i < themeCount; i++) { texts[IDM_THEME_FIRST + i] = themeNames[i]; CHECK(std::string(themes[i].key) == themeKeys[i]); }
+    REQUIRE((themeCount == 4 && scaleCount == 4));
+    for (int i = 0; i < themeCount; i++) texts[IDM_THEME_FIRST + i] = themeNames[i];
     for (int i = 0; i < scaleCount; i++) texts[IDM_SCALE_FIRST + i] = { scaleNames[i], scaleNames[i] };
     const std::vector<Texts> withItems = { { "&Edit", "&Правка" }, { "&View", "В&ид" }, { "&Constants", "&Константы" }, { "&Options", "П&араметры" },
                                            { "&Help", "&Справка" }, { "&Theme", "&Тема" }, { "&Language", "&Язык" }, { "&Scale", "&Масштаб" } };
 
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
-        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian));
+        const std::vector<Menu> bar = menuBar(layout, decimal, language(russian), someThemes);
         const bool scientific = layout == LAYOUT_SCIENTIFIC;
         std::vector<Menu> all;
         std::set<int> ids;
@@ -690,7 +694,7 @@ TEST_CASE("the keys that the menus show")
     for (int layout = 0; layout < 3; layout++) for (bool decimal : { true, false }) for (bool russian : { false, true }) {
         Calculator c(layout, {}, language(russian).code());
         std::vector<Menu> all;
-        collect(menuBar(layout, decimal, language(russian)), all);
+        collect(menuBar(layout, decimal, language(russian), someThemes), all);
         int keys = 0;
         for (int round = 0; round < 2; round++) for (const Menu &m : all) {         // twice: then another item of its group was chosen before
             const size_t tab = m.text.find('\t');
@@ -1080,9 +1084,10 @@ TEST_CASE("themes")
     Calculator c;
     c.type("42");
     for (int t = themeCount - 1; t >= 0; t--) {
-        c.choose(language(true)(std::string("theme.") + themes[t].key));
-        CHECK(c.window.theme == themes[t].key);
-        CHECK(c.settings.saved["theme"] == themes[t].key);
+        const std::string &key = someThemes[size_t(t)].key;
+        c.choose(key == "ocean" ? "Ocean" : language(true)("theme." + key));
+        CHECK(c.window.theme == key);
+        CHECK(c.settings.saved["theme"] == key);
         for (int i = 0; i < themeCount; i++) CHECK(c.checked(IDM_THEME_FIRST + i) == (i == t));
         CHECK(c.lcd() == "42,");
     }
@@ -1698,7 +1703,7 @@ TEST_CASE("places of the controls")
             for (const auto &o : m.places) { INFO("mode " << m.layout << ", control " << o.first); CHECK(place(page, o.first < 64 ? IDC_BIT_FIRST + o.first : o.first) == o.second); }
             int numbers = 0;                                // 56, 48, ... 0: to the right of these bits
             for (const Control &c : page.controls) {
-                if (c.role != Role::Faint) continue;
+                if (c.role != Role::BitNumber) continue;
                 const Place bit = place(page, IDC_BIT_FIRST + std::atoi(c.text.c_str()));
                 CHECK(Place { c.rect.x, c.rect.y, c.rect.w, c.rect.h } == Place { bit[0] + 16, bit[1], 14, 16 });
                 numbers++;
@@ -1731,22 +1736,49 @@ static std::multiset<std::string> words(const std::string &text)
     return { std::istream_iterator<std::string>(in), {} };
 }
 
-TEST_CASE("colours of the buttons")
+// The window decides which themes there are
+TEST_CASE("a window with one theme")
 {
-    static const struct { int layout; const char *red, *blue, *purple, *plain; } table[] = {
-        { LAYOUT_STANDARD, "MC MR MS M+ + - * / = CE C Back", "0 1 2 3 4 5 6 7 8 9 , +/- Sqrt % 1/x", "", "" },
-        { LAYOUT_CONVERSION, "MC MR MS M+ + - * / = CE C Back", "0 1 2 3 4 5 6 7 8 9 , +/- Sqrt % 1/x", "", "Convert" },
-        { LAYOUT_SCIENTIFIC, "MC MR MS M+ + - * / Mod Or And Xor Lsh Not Int = CE C Back", "0 1 2 3 4 5 6 7 8 9 A B C D E F , +/- pi Sta Ave Sum s Dat",
-          "sin cos tan ln log 1/x dms Exp F-E x^y x^2 x^3 n! ( )", "Hex Dec Oct Bin Qword Dword Word Byte Degrees Radians Gradians Inv Hyp" } };
+    FakeSettings settings;
+    settings.saved = { { "theme", "dark" }, { "language", "en" } };
+    FakeWindow window;
+    FakeClipboard clipboard;
+    window.available = { { "paper", "Paper" } };
+    App app(window, clipboard, settings, { ".", ",", "en_US", "" });
+    app.start();
+    CHECK(window.theme == "paper");
+    int found = 0;
+    for (const Menu &m : window.menu) for (const Menu &sub : m.items) if (sub.text == "&Theme") { found++; CHECK((sub.items.size() == 1 && sub.items[0].text == "Paper")); }
+    CHECK(found == 1);
+    CHECK(window.state.at(IDM_THEME_FIRST).checked);
+    app.command(IDM_THEME_FIRST + 1);                                       // there is none
+    CHECK(window.theme == "paper");
+    CHECK(settings.saved["theme"] == "dark");
+    app.command(IDM_THEME_FIRST);
+    CHECK(settings.saved["theme"] == "paper");
+}
+
+// A theme gives each of them a colour. In XP: Digit, Simple and Statistics blue, Function purple, the others red
+TEST_CASE("groups of the buttons")
+{
+    using Groups = std::map<Role, std::multiset<std::string>>;
+    const Groups simple = { { Role::Digit, words("0 1 2 3 4 5 6 7 8 9 , +/-") }, { Role::Operator, words("+ - * /") }, { Role::Equals, words("=") },
+        { Role::Memory, words("MC MR MS M+") }, { Role::Clear, words("CE C Back") }, { Role::Simple, words("Sqrt % 1/x") } };
+    Groups conversion = simple, scientific = simple;
+    conversion[Role::Plain] = words("Convert");
+    scientific[Role::Digit] = words("0 1 2 3 4 5 6 7 8 9 A B C D E F , +/-");
+    scientific[Role::Operator] = words("+ - * / Mod Or And Xor Lsh Not Int");
+    scientific[Role::Simple] = words("pi");
+    scientific[Role::Function] = words("sin cos tan ln log 1/x dms Exp F-E x^y x^2 x^3 n! ( )");
+    scientific[Role::Statistics] = words("Sta Ave Sum s Dat");
+    scientific[Role::Plain] = words("Hex Dec Oct Bin Qword Dword Word Byte Degrees Radians Gradians Inv Hyp");
+    const std::pair<int, Groups> table[] = { { LAYOUT_STANDARD, simple }, { LAYOUT_CONVERSION, conversion }, { LAYOUT_SCIENTIFIC, scientific } };
     for (const auto &t : table) {
-        Calculator c(t.layout, {}, "en");
-        const std::map<Role, std::multiset<std::string>> expected = { { Role::Red, words(t.red) }, { Role::Blue, words(t.blue) },
-                                                                      { Role::Purple, words(t.purple) }, { Role::Plain, words(t.plain) } };
-        std::map<Role, std::multiset<std::string>> found;
-        for (const auto &e : expected) found[e.first];          // also those without a button
+        Calculator c(t.first, {}, "en");
+        Groups found;
         for (const Control &control : c.window.main.controls)
             if (control.kind == Kind::Button || control.kind == Kind::Radio || control.kind == Kind::Check) found[control.role].insert(c.window.state.at(control.id).text);
-        CHECK(found == expected);
+        CHECK(found == t.second);
     }
 }
 

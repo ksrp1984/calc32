@@ -1,0 +1,38 @@
+Theme {
+    name: "Light";
+    style: Fusion;
+    window: #ECE9D8;
+    base: #FFFFFF;
+    text: #000000;
+    disabled-text: #A5A294;
+    highlight: #2F65C0;
+    highlighted-text: #FFFFFF;
+    link: #0000E0;
+}
+
+QPushButton {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #FFFFFF, stop:0.85 #F1F0E9, stop:1 #D8D3C6);
+    border: 1px solid #1C4A7E;
+    border-radius: 3px;
+    color: palette(text);
+}
+QPushButton:hover { border: 2px solid #F2B544; }
+QPushButton:pressed {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #D3CFC3, stop:1 #E9E7DF);
+    border: 1px solid #1C4A7E;
+}
+
+QPushButton[role="digit"], QPushButton[role="simple"], QPushButton[role="statistics"] { color: #0000E0; }
+QPushButton[role="operator"], QPushButton[role="equals"], QPushButton[role="memory"], QPushButton[role="clear"] { color: #E00000; }
+QPushButton[role="function"] { color: #C000C0; }
+QPushButton:disabled { background: #F4F2E9; border-color: #C9C6B8; color: #A5A294; }
+
+/* The bits of the number: cells without a frame. One that cannot be pressed recedes into the window */
+QPushButton[role="bit"] { background: palette(base); border: 0px; border-radius: 2px; color: #3F3F3F; }
+QPushButton[role="bit"]:checked { background: #2A5AAC; color: palette(highlighted-text); }
+QPushButton[role="bit"]:hover { border: 1px solid #2A5AAC; }
+QPushButton[role="bit"]:disabled { background: #F3F1E7; color: #C1BEAF; }
+QLabel[role="bit-number"] { color: #5E5D56; }
+
+/* The line above the number; the border is the thin line below it */
+#expression { color: #4C4C4C; border-color: #BFBFBF; }

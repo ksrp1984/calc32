@@ -1,48 +1,50 @@
 #include "theme.h"
 #include <QtWidgets>
 
-namespace {
-// Button background; without one, the Qt style draws it
-struct Look { const char *key, *style, *button; };
-const Look looks[] = {
-    { "light", "Fusion",
-      "QPushButton { border: 1px solid #1C4A7E; border-radius: 3px;"
-      "  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #FFFFFF, stop:0.85 #F1F0E9, stop:1 #D8D3C6); }"
-      "QPushButton:hover { border: 2px solid #F2B544; }"
-      "QPushButton:pressed { border: 1px solid #1C4A7E;"
-      "  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #D3CFC3, stop:1 #E9E7DF); }"
-      "QPushButton:disabled { border-color: #C9C6B8; background: #F4F2E9; }" },
-    { "dark", "Fusion",
-      "QPushButton { border: 1px solid #4A4E57; border-radius: 3px; background: #33363D; }"
-      "QPushButton:hover { border-color: #8AB8FF; background: #3C4048; }"
-      "QPushButton:pressed { background: #1C1E22; }"
-      "QPushButton:disabled { border-color: #34373D; background: #282A2F; }"
-      // the default check box outlines are invisible on a dark background
-      "QRadioButton::indicator, QCheckBox::indicator { width: 11px; height: 11px; border: 1px solid #9AA0AB; background: #17181B; }"
-      "QRadioButton::indicator { border-radius: 6px; } QCheckBox::indicator { border-radius: 2px; }"
-      "QRadioButton::indicator:checked { border-color: #8AB8FF;"
-      "  background: qradialgradient(cx:0.5,cy:0.5,radius:0.5,fx:0.5,fy:0.5, stop:0 #8AB8FF, stop:0.55 #8AB8FF, stop:0.65 #17181B, stop:1 #17181B); }"
-      "QCheckBox::indicator:checked { border-color: #8AB8FF; background: #8AB8FF; }" },
-    { "classic", "windows", "" },
-};
+static void initResources() { Q_INIT_RESOURCE(themes); }        // of a static library
 
-const Look &look(const calc32::Theme &theme)
+static Theme readTheme(const QString &key, const QString &css)
 {
-    for (const Look &l : looks)
-        if (qstrcmp(l.key, theme.key) == 0) return l;
-    return looks[0];
+    // Theme { name: "Dark"; window: #24262B; }: a style sheet has no names, and it cannot set the colours that Qt paints with
+    QMap<QString, QString> values;
+    const QString block = QRegularExpression(QStringLiteral("Theme\\s*\\{([^}]*)\\}")).match(css).captured(1);
+    for (const QString &line : block.split(QLatin1Char(';')))
+        values[line.section(QLatin1Char(':'), 0, 0).trimmed()] = line.section(QLatin1Char(':'), 1).remove(QLatin1Char('"')).trimmed();
+    auto color = [&values](const char *name) { return QColor(values.value(QLatin1String(name))); };
+
+    QPalette p{color("window")};                        // light and shadow colours are derived from the background
+    p.setColor(QPalette::Base, color("base"));
+    p.setColor(QPalette::AlternateBase, color("window"));
+    p.setColor(QPalette::ToolTipBase, color("base"));
+    p.setColor(QPalette::Highlight, color("highlight"));
+    p.setColor(QPalette::HighlightedText, color("highlighted-text"));
+    p.setColor(QPalette::Link, color("link"));
+    for (auto role : { QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::ToolTipText }) {
+        p.setColor(role, color("text"));
+        p.setColor(QPalette::Disabled, role, color("disabled-text"));
+    }
+    return { key, values.value(QStringLiteral("name")), values.value(QStringLiteral("style")), p, css };
 }
-QString hex(QRgb c) { return QColor(c).name(); }
-QRgb mix(QRgb a, QRgb b, int percent)                   // of a
+
+const QList<Theme> &themes()
 {
-    auto channel = [=](int x, int y) { return (x * percent + y * (100 - percent)) / 100; };
-    return qRgb(channel(qRed(a), qRed(b)), channel(qGreen(a), qGreen(b)), channel(qBlue(a), qBlue(b)));
-}
+    static const QList<Theme> all = [] {
+        initResources();
+        QList<Theme> list;
+        for (const QFileInfo &info : QDir(QStringLiteral(":/themes")).entryInfoList(QDir::Files, QDir::Name)) {
+            QFile file(info.filePath());
+            if (!file.open(QIODevice::ReadOnly)) continue;
+            const Theme theme = readTheme(info.baseName(), QString::fromUtf8(file.readAll()));
+            list.insert(theme.key == QLatin1String("light") ? 0 : list.size(), theme);
+        }
+        return list;
+    }();
+    return all;
 }
 
 const char *roleName(calc32::Role role)
 {
-    static const char *const names[] = { "", "red", "blue", "purple", "faint" };
+    static const char *const names[] = { "", "digit", "operator", "equals", "function", "simple", "memory", "clear", "statistics", "bit-number" };
     return names[int(role)];
 }
 
@@ -58,64 +60,43 @@ static void limitFonts()
     }
 }
 
-static const calc32::Theme *applied;                    // and what Qt had then
+static const Theme *applied;                            // and what Qt had then
 static QPointer<QStyle> style;
 static QPalette palette;
 
-const calc32::Theme *lostTheme()
+QString lostTheme()
 {
-    if (applied && (QApplication::style() != style || QApplication::palette() != palette)) return applied;
+    if (applied && (QApplication::style() != style || QApplication::palette() != palette)) return applied->key;
     limitFonts();
-    return nullptr;
+    return {};
 }
 
-void applyTheme(const calc32::Theme &c)
+void applyTheme(const QString &key)
 {
-    qApp->setStyleSheet(QString());
-    QApplication::setStyle(QString::fromLatin1(look(c).style));
+    const Theme *theme = &themes().first();
+    for (const Theme &t : themes()) if (t.key == key) theme = &t;
 
-    QPalette p{QColor(c.window)};                       // light and shadow colours are derived from the background
-    p.setColor(QPalette::Base, QColor(c.base));
-    p.setColor(QPalette::AlternateBase, QColor(c.window));
-    p.setColor(QPalette::ToolTipBase, QColor(c.base));
-    p.setColor(QPalette::Highlight, QColor(c.highlight));
-    p.setColor(QPalette::HighlightedText, QColor(c.highlightText));
-    p.setColor(QPalette::Link, QColor(c.blue));
-    for (auto role : { QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::ToolTipText }) {
-        p.setColor(role, QColor(c.text));
-        p.setColor(QPalette::Disabled, role, QColor(c.disabled));
-    }
-    QApplication::setPalette(p);
+    qApp->setStyleSheet(QString());
+    QApplication::setStyle(theme->style);
+    QApplication::setPalette(theme->palette);           // before the style sheet, which can use it: palette(base)
 
     QFont f(QStringLiteral("Tahoma"));
     f.setStyleHint(QFont::SansSerif);
     f.setPixelSize(11);
     QApplication::setFont(f);
 
-    QString css = QString::fromLatin1(look(c).button);
-    css += QStringLiteral("QPushButton { color: %1; } QPushButton[role=\"red\"] { color: %2; }"
-                          "QPushButton[role=\"blue\"] { color: %3; } QPushButton[role=\"purple\"] { color: %4; }"
-                          "QPushButton:disabled { color: %5; }"
-                          "QPushButton[role=\"red\"]:disabled, QPushButton[role=\"blue\"]:disabled,"
-                          "QPushButton[role=\"purple\"]:disabled { color: %5; }")
-               .arg(hex(c.text), hex(c.red), hex(c.blue), hex(c.purple), hex(c.disabled));
-    if (*look(c).button)                                // a border of our own leaves no room around the text; those of the calculator have a fixed size
+    // Sizes are not a matter of a theme. Qt does not draw border-bottom alone, the other sides need a style, too
+    QString css = QStringLiteral("#expression { font-size: 12px; border: 0px solid; border-bottom-width: 1px; }"
+                                 "QPushButton[role=\"bit\"] { margin: 1px; } QLabel[role=\"bit-number\"] { font-size: 10px; }");
+    // What a theme draws instead of the style has no size of its own; the buttons of the calculator have a fixed one
+    if (theme->css.contains(QRegularExpression(QStringLiteral("QPushButton\\s*\\{[^}]*(background|border)"))))
         css += QStringLiteral("QMessageBox QPushButton { min-width: 57px; padding: 4px 8px; }");
-    // Qt does not draw border-bottom alone, the other sides need a style, too
-    css += QStringLiteral("#expression { font-size: 12px; color: %1; border: 0px solid %2; border-bottom-width: 1px; }")
-               .arg(hex(mix(c.text, c.base, 70)), hex(mix(c.text, c.base, 25)));
-    // The bits: cells without a frame, 1 on the colour of a selection. One that cannot be pressed recedes into the window
-    css += QStringLiteral("QPushButton[role=\"bit\"] { border: 0px; border-radius: 2px; margin: 1px; background: %1; color: %2; }"
-                          "QPushButton[role=\"bit\"]:checked { background: %3; color: %4; }"
-                          "QPushButton[role=\"bit\"]:hover { border: 1px solid %3; }"
-                          "QPushButton[role=\"bit\"]:disabled { background: %5; color: %6; }"
-                          "QLabel[role=\"faint\"] { font-size: 10px; color: %7; }")
-               .arg(hex(c.base), hex(mix(c.text, c.base, 75)), hex(mix(c.highlight, 0, 90)), hex(c.highlightText),
-                    hex(mix(c.base, c.window, 40)), hex(mix(c.disabled, c.window, 60)), hex(mix(c.text, c.window, 60)));
-    qApp->setStyleSheet(css);
+    if (theme->css.contains(QLatin1String("::indicator")))
+        css += QStringLiteral("QRadioButton::indicator, QCheckBox::indicator { width: 11px; height: 11px; }");
+    qApp->setStyleSheet(css + theme->css);
     limitFonts();                                       // the style sheet has brought back the fonts of the desktop
 
-    applied = &c;
+    applied = theme;
     style = QApplication::style();
     palette = QApplication::palette();
 }

@@ -1,6 +1,5 @@
 #include "layout.h"
 #include "constants.h"
-#include "themes.h"
 #include "calc_core.h"
 #include <algorithm>
 #include <cmath>
@@ -22,13 +21,35 @@ const int DISPLAY_EXTRA = 15;
 const int HISTORY_WIDTH = 296;                                      // 32 digits, the sign and an exponent fit on one line
 const int EXPRESSION_HEIGHT = 16;
 
-calc32::Role role(int rgb)
+calc32::Role role(int id)
 {
-    switch (rgb) {
-    case 0xFF0000: return calc32::Role::Red;
-    case 0x0000FF: return calc32::Role::Blue;
-    case 0xFF00FF: return calc32::Role::Purple;
-    default:       return calc32::Role::Plain;
+    using calc32::Role;
+    switch (id) {
+    case IDC_BUTTON_0: case IDC_BUTTON_1: case IDC_BUTTON_2: case IDC_BUTTON_3: case IDC_BUTTON_4: case IDC_BUTTON_5: case IDC_BUTTON_6:
+    case IDC_BUTTON_7: case IDC_BUTTON_8: case IDC_BUTTON_9: case IDC_BUTTON_A: case IDC_BUTTON_B: case IDC_BUTTON_C: case IDC_BUTTON_D:
+    case IDC_BUTTON_E: case IDC_BUTTON_F: case IDC_BUTTON_DOT: case IDC_BUTTON_SIGN:
+        return Role::Digit;
+    case IDC_BUTTON_ADD: case IDC_BUTTON_SUB: case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD: case IDC_BUTTON_AND:
+    case IDC_BUTTON_OR: case IDC_BUTTON_XOR: case IDC_BUTTON_LSH: case IDC_BUTTON_NOT: case IDC_BUTTON_INT:
+        return Role::Operator;
+    case IDC_BUTTON_EQU:
+        return Role::Equals;
+    case IDC_BUTTON_MC: case IDC_BUTTON_MR: case IDC_BUTTON_MS: case IDC_BUTTON_MP:
+        return Role::Memory;
+    case IDC_BUTTON_BACK: case IDC_BUTTON_CE: case IDC_BUTTON_CANC:
+        return Role::Clear;
+    case IDC_BUTTON_STA: case IDC_BUTTON_AVE: case IDC_BUTTON_SUM: case IDC_BUTTON_S: case IDC_BUTTON_DAT:
+        return Role::Statistics;
+    case IDC_BUTTON_SQRT: case IDC_BUTTON_PERCENT: case IDC_BUTTON_PI:
+        return Role::Simple;
+    case IDC_BUTTON_RX:                                             // among sin and ln it is one of them
+        return core_layout() == LAYOUT_SCIENTIFIC ? Role::Function : Role::Simple;
+    case IDC_BUTTON_SIN: case IDC_BUTTON_COS: case IDC_BUTTON_TAN: case IDC_BUTTON_LN: case IDC_BUTTON_LOG: case IDC_BUTTON_DMS:
+    case IDC_BUTTON_FE: case IDC_BUTTON_EXP: case IDC_BUTTON_XeY: case IDC_BUTTON_Xe2: case IDC_BUTTON_Xe3: case IDC_BUTTON_NF:
+    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:
+        return Role::Function;
+    default:
+        return Role::Plain;
     }
 }
 
@@ -64,7 +85,7 @@ calc32::Control control(const Dialog &d, const Item &i, const Language &lang)
     using calc32::Kind;
     calc32::Control c = { i.id, Kind::Label, lang(i.text), { dx(i.x), dy(i.y), dx(i.w), dy(i.h) }, calc32::Role::Plain, {} };
     switch (i.kind) {
-    case BUTTON: c.kind = Kind::Button; c.role = role(core_color(i.id)); break;
+    case BUTTON: c.kind = Kind::Button; c.role = role(i.id); break;
     case RADIO:  c.kind = Kind::Radio;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
     case CHECK:  c.kind = Kind::Check;  c.rect.w = rightEdge(d, i) - c.rect.x; break;
     case GROUP:  c.kind = Kind::Frame;  c.rect.y += dy(4); c.rect.h -= dy(4); break;    // a GROUPBOX draws its frame below the top edge
@@ -92,10 +113,13 @@ calc32::Menu choice(const std::string &title, int first, const std::vector<std::
     return menu;
 }
 
-calc32::Menu themeMenu(const Language &lang)
+calc32::Menu themeMenu(const Language &lang, const std::vector<calc32::Theme> &themes)
 {
     std::vector<std::string> names;
-    for (int i = 0; i < calc32::themeCount; i++) names.push_back(lang(std::string("theme.") + calc32::themes[i].key));
+    for (const calc32::Theme &t : themes) {
+        const std::string key = "theme." + t.key, title = lang(key);
+        names.push_back(title == key ? t.name : title);
+    }
     return choice(lang("menu.theme"), calc32::IDM_THEME_FIRST, names);
 }
 
@@ -140,7 +164,7 @@ static void addBits(Page &p, const Language &lang)
         const std::string tip = lang("bit") + " " + std::to_string(n) + " = " + std::to_string(1ULL << n);
         p.controls.push_back({ IDC_BIT_FIRST + n, Kind::Bit, tip, { x, y, w, h }, Role::Plain, {} });
         if (n % 8 == 0)
-            p.controls.push_back({ IDC_STATIC, Kind::Label, std::to_string(n), { x + w + 3, y, number - 3, h }, Role::Faint, {} });
+            p.controls.push_back({ IDC_STATIC, Kind::Label, std::to_string(n), { x + w + 3, y, number - 3, h }, Role::BitNumber, {} });
     }
     p.height += down;
 }
@@ -186,7 +210,7 @@ static Menu constantsMenu(const Language &lang)
     return menu;
 }
 
-std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang)
+std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang, const std::vector<Theme> &themes)
 {
     const bool scientific = layout == LAYOUT_SCIENTIFIC;
     std::vector<Menu> view = { item(IDM_VIEW_STANDARD, lang("menu.standard")), item(IDM_VIEW_SCIENTIFIC, lang("menu.scientific")),
@@ -208,7 +232,7 @@ std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang)
     // Not in View: that menu is almost as tall as the window. Wayland moves a menu that does not fit on the screen,
     // and Qt then loses the mouse
     bar.push_back({ 0, lang("menu.options"), false, false,
-                    { themeMenu(lang), languageMenu(lang), scaleMenu(lang), separator(), item(IDM_HISTORY, lang("menu.history"), "Ctrl+H"),
+                    { themeMenu(lang, themes), languageMenu(lang), scaleMenu(lang), separator(), item(IDM_HISTORY, lang("menu.history"), "Ctrl+H"),
                       item(IDM_EXPRESSION, lang("menu.expression"), "Ctrl+E"), item(IDM_BITS, lang("menu.bits"), "Ctrl+B") } });
     bar.push_back({ 0, lang("menu.help"), false, false, { item(IDM_HELP_ABOUT, lang("menu.about")) } });
     return bar;

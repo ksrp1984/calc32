@@ -22,7 +22,6 @@ int  core_press(int idc);
 int  core_enabled(int idc);
 int  core_visible(int idc);
 int  core_checked(int idc);                  /* radio buttons, Inv, Hyp */
-int  core_color(int idc);                    /* 0xRRGGBB or -1 */
 
 const char *core_display(void);
 const char *core_paren(void);

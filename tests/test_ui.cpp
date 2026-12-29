@@ -4,7 +4,7 @@
 #include "layout.h"
 #include "mainwindow.h"
 #include "system.h"
-#include "themes.h"
+#include "theme.h"
 #include <QtTest>
 #include <QtWidgets>
 #include <random>
@@ -15,7 +15,8 @@ struct Recorder : calc32::Window {
     calc32::State state;
     explicit Recorder(MainWindow &window) : w(window) {}
     void setEvents(calc32::Events *events) override { w.setEvents(events); }
-    void setTheme(const calc32::Theme &theme) override { w.setTheme(theme); }
+    std::vector<calc32::Theme> themes() const override { return w.themes(); }
+    void setTheme(const std::string &key) override { w.setTheme(key); }
     void buildForm(calc32::Form form, const calc32::Page &page) override { w.buildForm(form, page); }
     void closeStatistics() override { w.closeStatistics(); }
     void activateForm(calc32::Form form) override { w.activateForm(form); }
@@ -30,6 +31,14 @@ struct Recorder : calc32::Window {
     int selectedRow() const override { return w.selectedRow(); }
 };
 
+// What the user knows: the themes must not change by accident. In the order of the menu
+struct Colours { const char *key; unsigned window, base, text, disabled, highlight, highlightText, red, blue, purple; };
+static const Colours colours[] = {
+    { "light",   0xECE9D8, 0xFFFFFF, 0x000000, 0xA5A294, 0x2F65C0, 0xFFFFFF, 0xE00000, 0x0000E0, 0xC000C0 },
+    { "classic", 0xD4D0C8, 0xFFFFFF, 0x000000, 0x808080, 0x0A246A, 0xFFFFFF, 0xFF0000, 0x0000FF, 0xFF00FF },
+    { "dark",    0x24262B, 0x17181B, 0xE8E8E8, 0x6C7078, 0x3D7BD9, 0xFFFFFF, 0xFF8A80, 0x8AB8FF, 0xE3A1F5 },
+};
+
 class TestUi : public QObject
 {
     Q_OBJECT
@@ -37,7 +46,7 @@ class TestUi : public QObject
     calc32::App *app = nullptr;
     QtClipboard clipboardQt;
     QtSettings settings;
-    enum { Light, Dark, Classic };                              // indices into calc32::themes
+    enum { Light, Classic, Dark };                              // as in the menu
     QString lcd() const { return qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT))->text(); }
     void click(const QString &keys)
     {
@@ -53,7 +62,7 @@ class TestUi : public QObject
         close();
         settings.setValue("layout", std::to_string(layout));
         settings.setValue("language", language);
-        settings.setValue("theme", calc32::themes[theme].key);
+        settings.setValue("theme", themes()[theme].key.toStdString());
         settings.setValue("UseSep", "false");
         settings.setValue("scale", "100");
         settings.setValue("history", "false");
@@ -633,7 +642,7 @@ private slots:
             (group ? dots : ticks)++;
             if (a->text().contains(QLatin1String("Ctrl+H")) || a->text().contains(QLatin1String("Ctrl+B"))) QVERIFY(!group);
         }
-        QCOMPARE(dots, calc32::themeCount + int(calc32::languages().size()) + 1 + calc32::scaleCount);
+        QCOMPARE(dots, int(themes().size()) + int(calc32::languages().size()) + 1 + calc32::scaleCount);
         QVERIFY(ticks > 3);
 
         // nothing piles up: every change of the number base left the old menus in the memory, a quarter of a megabyte
@@ -659,8 +668,8 @@ private slots:
     void layoutIsClean_data()
     {
         QTest::addColumn<int>("layout"); QTest::addColumn<QString>("language"); QTest::addColumn<int>("theme");
-        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages())
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(QLatin1String(calc32::themes[t].key)).arg(l).arg(QString::fromStdString(language.code())))) << l << QString::fromStdString(language.code()) << t;
+        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages())
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(themes()[t].key).arg(l).arg(QString::fromStdString(language.code())))) << l << QString::fromStdString(language.code()) << t;
     }
     void layoutIsClean()
     {
@@ -729,7 +738,7 @@ private slots:
             auto look = [this] { for (int i = 0; i < 3; i++) QCoreApplication::processEvents(); return w->grab().toImage(); };
             const QImage before = look();
             QApplication::setPalette(QPalette(theme == Dark ? Qt::white : Qt::black));
-            QVERIFY(QApplication::palette().color(QPalette::Window) != QColor(calc32::themes[theme].window));
+            QVERIFY(QApplication::palette().color(QPalette::Window) != QColor(colours[theme].window));
             QVERIFY(look() == before);
             for (const char *style : { "Windows", "Fusion" }) {
                 QApplication::setStyle(QString::fromLatin1(style));
@@ -753,7 +762,7 @@ private slots:
         QFETCH(QString, family);
         if (!QFontInfo(QFont(family)).family().startsWith(family)) QSKIP("font not installed");
         QStringList cut;
-        for (int t = 0; t < 3; t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages()) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
+        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages()) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
             open(l, language.code(), t);
             app->command(calc32::IDM_BITS);
             QCoreApplication::processEvents();
@@ -794,6 +803,98 @@ private slots:
         return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
     }
 
+    // A file of frontends/qt/themes: a style and all colours for Qt, then rules that are about the look only
+    void themeFiles()
+    {
+        QVERIFY(themes().size() >= 3);
+        for (int i = 0; i < 3; i++) QCOMPARE(themes()[i].key, QLatin1String(colours[i].key));
+        const QStringList allowed = { "background", "color", "border", "border-color", "border-radius", "border-style", "border-width",
+            "border-top", "border-right", "border-bottom", "border-left" };
+        const QStringList roles = { "digit", "operator", "equals", "function", "simple", "memory", "clear", "statistics", "bit", "bit-number" };
+        const QStringList block = { "base", "disabled-text", "highlight", "highlighted-text", "link", "name", "style", "text", "window" };
+        const QStringList widgets = { "QPushButton", "QLabel", "QRadioButton", "QCheckBox", "#expression" };
+        for (const Theme &theme : themes()) {
+            const QByteArray file = theme.key.toUtf8();
+            QVERIFY2(!theme.name.isEmpty(), file);
+            QVERIFY2(QStyleFactory::keys().contains(theme.style, Qt::CaseInsensitive), file);
+            QString css = theme.css;
+            css.remove(QRegularExpression(QStringLiteral("/\\*.*?\\*/"), QRegularExpression::DotMatchesEverythingOption));
+            int rules = 0;
+            QRegularExpressionMatchIterator found = QRegularExpression(QStringLiteral("([^{}]+)\\{([^{}]*)\\}")).globalMatch(css);
+            while (found.hasNext()) {
+                const QRegularExpressionMatch rule = found.next();
+                const QString selectors = rule.captured(1).trimmed();
+                QStringList properties;
+                for (const QString &line : rule.captured(2).split(QLatin1Char(';'))) {
+                    if (line.trimmed().isEmpty()) continue;
+                    const QString property = line.section(QLatin1Char(':'), 0, 0).trimmed(), value = line.section(QLatin1Char(':'), 1).trimmed();
+                    properties << property;
+                    QVERIFY2(!value.isEmpty(), qPrintable(theme.key + QLatin1Char(' ') + line));
+                    if (rules == 0) { if (property != QLatin1String("name") && property != QLatin1String("style")) QVERIFY2(QColor(value).isValid(), qPrintable(theme.key + QLatin1Char(' ') + line)); }
+                    else QVERIFY2(allowed.contains(property), qPrintable(theme.key + QLatin1Char(' ') + line));
+                }
+                if (rules++ == 0) { QCOMPARE(selectors, QStringLiteral("Theme")); properties.sort(); QCOMPARE(properties, block); continue; }
+                for (const QString &selector : selectors.split(QLatin1Char(','))) {
+                    QVERIFY2(widgets.contains(selector.trimmed().section(QRegularExpression(QStringLiteral("[\\[:]")), 0, 0)), qPrintable(theme.key + QLatin1Char(' ') + selector));
+                    const QRegularExpressionMatch role = QRegularExpression(QStringLiteral("role=\"(.*)\"")).match(selector);
+                    if (role.hasMatch()) QVERIFY2(roles.contains(role.captured(1)), qPrintable(theme.key + QLatin1Char(' ') + selector));
+                }
+            }
+            QVERIFY2(rules > 1 && css.count(QLatin1Char('{')) == rules && css.count(QLatin1Char('}')) == rules, file);
+        }
+    }
+
+    // The places, the sizes and the fonts are the same in every theme, and every label can be read
+    void themesOnlyColour()
+    {
+        int warnings = 0;
+        static int *counter;
+        counter = &warnings;
+        const QtMessageHandler before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &m) { if (m.contains(QLatin1String("tylesheet"), Qt::CaseInsensitive)) ++*counter; });
+        for (int l = 0; l < 3; l++) {
+            QStringList first;
+            for (int t = 0; t < int(themes().size()); t++) {
+                open(l, "ru", t);
+                for (int id : { calc32::IDM_EXPRESSION, calc32::IDM_BITS, calc32::IDM_HISTORY }) app->command(id);
+                QCoreApplication::processEvents();
+                QStringList places;
+                for (const QWidget *c : w->centralWidget()->findChildren<QWidget *>()) {
+                    if (c->objectName().isEmpty() || !c->objectName().startsWith(QLatin1String("id"))) continue;
+                    const QRect r = c->geometry();
+                    places << QStringLiteral("%1: %2 %3 %4 %5, %6").arg(c->objectName()).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(c->fontInfo().pixelSize());
+                }
+                QVERIFY(places.size() > 30);
+                if (t == 0) first = places;
+                QCOMPARE(places, first);
+                for (QPushButton *b : w->centralWidget()->findChildren<QPushButton *>()) {
+                    if (!b->isEnabled() || b->isCheckable() || b->text().isEmpty()) continue;
+                    const QImage button = large(b);
+                    const QRect inside = button.rect().adjusted(16, 16, -16, -16);
+                    const QColor back = button.pixelColor(inside.topLeft()), text = ink(button.copy(inside), back);
+                    QVERIFY2(contrast(text, back) > 2, qPrintable(themes()[t].key + QLatin1Char(' ') + b->text() + QLatin1Char(' ') + text.name() + back.name()));
+                }
+            }
+        }
+        qInstallMessageHandler(before);
+        QCOMPARE(warnings, 0);
+    }
+
+    // every group of buttons has a name of its own for the style sheets
+    void groupsOfButtons()
+    {
+        open(LAYOUT_SCIENTIFIC);
+        const struct { int id; const char *role; } table[] = { { IDC_BUTTON_7, "digit" }, { IDC_BUTTON_F, "digit" }, { IDC_BUTTON_MULT, "operator" }, { IDC_BUTTON_EQU, "equals" },
+            { IDC_BUTTON_SIN, "function" }, { IDC_BUTTON_PI, "simple" }, { IDC_BUTTON_MP, "memory" }, { IDC_BUTTON_CANC, "clear" }, { IDC_BUTTON_AVE, "statistics" } };
+        for (const auto &t : table) QCOMPARE(w->control(t.id)->property("role").toString(), QLatin1String(t.role));
+        triggerMenu(QStringLiteral("Биты числа"));
+        QCOMPARE(bit(5)->property("role").toString(), QStringLiteral("bit"));
+        int numbers = 0;
+        for (const QLabel *l : w->centralWidget()->findChildren<QLabel *>()) numbers += l->property("role").toString() == QLatin1String("bit-number");
+        QCOMPARE(numbers, 8);
+        open(LAYOUT_CONVERSION);
+        QCOMPARE(w->control(IDC_BUTTON_CONVERT)->property("role").toString(), QString());
+    }
+
     // the menu switches themes on the fly, the choice is saved, the displayed number is kept
     void themeSwitching()
     {
@@ -802,7 +903,7 @@ private slots:
         auto displayFont = [this] { return w->control(IDC_TEXT_OUTPUT)->fontInfo().pixelSize(); };
         const int font = displayFont();
         for (int t : { Dark, Classic, Light, Dark }) {
-            const calc32::Theme &theme = calc32::themes[t];
+            const Colours &theme = colours[t];
             QAction *found = nullptr;
             for (QAction *a : w->menuBar()->findChildren<QAction *>())
                 if (a->text() == QString::fromUtf8((*calc32::findLanguage("ru"))(std::string("theme.") + theme.key).c_str())) found = a;
@@ -836,7 +937,7 @@ private slots:
             QCOMPARE(list->count(), 1);
             QCOMPARE(list->item(0)->text(), QStringLiteral("12 + 30 =\n42"));
             const QImage field = list->grab().toImage();
-            const QColor back(calc32::themes[theme].base);
+            const QColor back(colours[theme].base);
             if (theme != Classic)                                   // the frame of the list; in Classic it is two pixels wide, and the outer one is white
                 for (Qt::Edge side : { Qt::RightEdge, Qt::BottomEdge }) QVERIFY(atTheEnd(field, side) != QList<QColor>({ back, back }));
 
@@ -1060,7 +1161,7 @@ private slots:
     {
         for (int theme : { Light, Dark, Classic }) {
             open(LAYOUT_STANDARD, "ru", theme);
-            const calc32::Theme &t = calc32::themes[theme];
+            const Colours &t = colours[theme];
             triggerMenu(QStringLiteral("Журнал"));
             auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
             for (const bool scrollBar : { false, true }) {
@@ -1175,7 +1276,7 @@ private slots:
                 app->command(calc32::IDM_THEME_FIRST + t);
                 QCoreApplication::processEvents();
                 const QImage field = line->parentWidget()->grab().toImage();
-                const QColor back(calc32::themes[t].base), text = line->palette().color(line->foregroundRole());
+                const QColor back(colours[t].base), text = line->palette().color(line->foregroundRole());
                 QCOMPARE(pixel(field, 20, number->y() + 5), back);
                 QCOMPARE(pixel(field, number->x(), number->y() + 5), back);                                 // no frame inside the frame
                 QCOMPARE(pixel(field, 20, line->geometry().top()), back);
@@ -1388,7 +1489,9 @@ private slots:
         for (int t : { Light, Dark, Classic, Light }) {
             app->command(calc32::IDM_THEME_FIRST + t);
             QCoreApplication::processEvents();
-            const QColor window(calc32::themes[t].window);
+            const QColor window(colours[t].window);
+            const QImage panel = bit(0)->parentWidget()->grab().toImage();
+            QCOMPARE(pixel(panel, bit(0)->x(), bit(0)->geometry().center().y()), window);       // a gap between the cells
             QList<QColor> backs;
             for (int n : { 0, 1, 8 }) {                         // 1, 0 and one that cannot be pressed
                 const QImage cell = large(bit(n));
@@ -1417,12 +1520,26 @@ private slots:
         for (int theme : { Light, Dark, Classic }) {
             open(LAYOUT_SCIENTIFIC, "ru", theme);
             QCoreApplication::processEvents();
-            const calc32::Theme &t = calc32::themes[theme];
+            const Colours &t = colours[theme];
             QVERIFY(!(w->windowFlags() & Qt::WindowMaximizeButtonHint));
             QCOMPARE(QApplication::style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal), int(theme == Classic));       // the style of Windows 95: a pressed button moves
-            const QPalette colours = QApplication::palette();
-            QVERIFY(colours.color(QPalette::Highlight) == QColor(t.highlight) && colours.color(QPalette::HighlightedText) == QColor(t.highlightText));
-            QVERIFY(colours.color(QPalette::ToolTipBase) == QColor(t.base) && colours.color(QPalette::ToolTipText) == QColor(t.text));
+            const QPalette now = QApplication::palette();
+            QVERIFY(now.color(QPalette::Highlight) == QColor(t.highlight) && now.color(QPalette::HighlightedText) == QColor(t.highlightText));
+            QVERIFY(now.color(QPalette::ToolTipBase) == QColor(t.base) && now.color(QPalette::ToolTipText) == QColor(t.text));
+            QCOMPARE(now.color(QPalette::Link), QColor(t.blue));
+            for (auto role : { QPalette::WindowText, QPalette::Text, QPalette::ButtonText }) {
+                QCOMPARE(now.color(QPalette::Active, role), QColor(t.text));
+                QCOMPARE(now.color(QPalette::Disabled, role), QColor(t.disabled));
+            }
+            // the circles and squares have the size that is usual in Qt, whoever draws them
+            QStyleOptionButton option;
+            for (int id : { IDC_RADIO_HEX, IDC_CHECK_INV }) {
+                const QWidget *mark = w->control(id);
+                option.initFrom(mark);
+                const int usual = theme == Light ? 14 : theme == Classic && id == IDC_RADIO_HEX ? 12 : 13;
+                const QRect place = mark->style()->subElementRect(id == IDC_CHECK_INV ? QStyle::SE_CheckBoxIndicator : QStyle::SE_RadioButtonIndicator, &option, mark);
+                QVERIFY2(place.width() == usual && place.height() == place.width(), qPrintable(QStringLiteral("%1 %2").arg(t.key).arg(place.width())));
+            }
             for (int id : { IDC_RADIO_HEX, IDC_RADIO_BIN, IDC_RADIO_DEG, IDC_RADIO_GRAD, IDC_RADIO_BYTE }) QVERIFY(qobject_cast<QRadioButton *>(w->control(id)));
             for (int id : { IDC_CHECK_INV, IDC_CHECK_HYP }) QVERIFY(qobject_cast<QCheckBox *>(w->control(id)));
             QCOMPARE(w->centralWidget()->findChildren<QRadioButton *>().size(), 11);
@@ -1702,7 +1819,7 @@ private slots:
                 if (l != LAYOUT_CONVERSION) click(QStringLiteral("1234.5"));
                 if (l == LAYOUT_SCIENTIFIC) click(QStringLiteral("inv"));
                 QTest::qWait(150);
-                w->grab().save(QStringLiteral("%1/%2-%3.png").arg(dir, QLatin1String(calc32::themes[t].key)).arg(l));
+                w->grab().save(QStringLiteral("%1/%2-%3.png").arg(dir, themes()[t].key).arg(l));
             }
     }
 };

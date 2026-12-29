@@ -74,7 +74,7 @@ endforeach()
 configure_file(shared/languages/languages.cpp.in languages.cpp @ONLY)
 
 # Behaviour of the window, the same for every frontend; standard C++ only
-add_library(calcapp STATIC shared/app/app.cpp shared/app/constants.cpp shared/app/language.cpp shared/app/layout.cpp shared/app/themes.cpp
+add_library(calcapp STATIC shared/app/app.cpp shared/app/constants.cpp shared/app/language.cpp shared/app/layout.cpp
     shared/app/units.cpp ${CMAKE_CURRENT_BINARY_DIR}/languages.cpp)
 target_include_directories(calcapp PUBLIC shared/app)
 target_compile_definitions(calcapp PUBLIC CALC_VERSION="${PROJECT_VERSION}")
@@ -85,9 +85,18 @@ set_target_properties(calcapp calccore ratpack PROPERTIES C_EXTENSIONS OFF CXX_E
 if(BUILD_GUI)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+# Every file of frontends/qt/themes is a theme and a part of the program
+file(GLOB THEME_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/frontends/qt/themes/*.qss)
+set(THEMES)
+foreach(file ${THEME_FILES})
+    get_filename_component(name ${file} NAME)
+    string(APPEND THEMES "<file alias=\"${name}\">${file}</file>\n")
+endforeach()
+configure_file(frontends/qt/themes/themes.qrc.in themes.qrc @ONLY)
+
 add_library(calcui STATIC frontends/qt/mainwindow.cpp frontends/qt/mainwindow.h
     frontends/qt/system.cpp frontends/qt/system.h frontends/qt/theme.cpp frontends/qt/theme.h
-    frontends/qt/history.cpp frontends/qt/history.h)
+    frontends/qt/history.cpp frontends/qt/history.h ${CMAKE_CURRENT_BINARY_DIR}/themes.qrc)
 target_include_directories(calcui PUBLIC frontends/qt)
 target_link_libraries(calcui PUBLIC calcapp Qt${QT_VERSION_MAJOR}::Widgets)
 

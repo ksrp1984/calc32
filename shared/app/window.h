@@ -19,7 +19,9 @@ struct Menu {
 };
 
 enum class Kind { Button, Radio, Check, Frame, Label, Indicator, Display, Combo, List, History, Broom, Bit };
-enum class Role { Plain, Red, Blue, Purple, Faint };   // colour of a text, the theme picks the shade; Faint: also smaller
+// The groups of buttons that a theme can draw differently. Simple: Sqrt, %, 1/x, pi; Statistics: Sta and the four below it;
+// BitNumber: a label, smaller than the others
+enum class Role { Plain, Digit, Operator, Equals, Function, Simple, Memory, Clear, Statistics, BitNumber };
 struct Rect { int x, y, w, h; };
 
 // Broom: a small button with a picture, the text is its tool tip. It belongs to the right end of the menu bar; its
@@ -51,9 +53,9 @@ struct ItemState {                              // of a control or a menu item
 };
 using State = std::map<int, ItemState>;         // a menu item uses only enabled and checked
 
-struct Theme {
-    const char *key;                            // name in the settings file
-    unsigned window, base, text, disabled, highlight, highlightText, red, blue, purple;     // 0xRRGGBB
+struct Theme {                                  // how it looks is a matter of the window
+    std::string key;                            // name in the settings file; "theme.key" is its title in shared/languages
+    std::string name;                           // the title in English
 };
 
 struct KeyPress {
@@ -80,7 +82,8 @@ class Window {
 public:
     virtual ~Window() = default;
     virtual void setEvents(Events *events) = 0;
-    virtual void setTheme(const Theme &theme) = 0;
+    virtual std::vector<Theme> themes() const = 0;                  // that this window has; at least one, the first is the usual one
+    virtual void setTheme(const std::string &key) = 0;
     virtual void buildForm(Form form, const Page &page) = 0;        // create or replace the contents and show it
     virtual void closeStatistics() = 0;                             // without calling Events::closed
     virtual void activateForm(Form form) = 0;                       // bring it to the front

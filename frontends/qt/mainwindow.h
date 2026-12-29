@@ -20,7 +20,8 @@ public:
     void restorePlace();
 
     void setEvents(calc32::Events *events) override { m_events = events; }
-    void setTheme(const calc32::Theme &theme) override;
+    std::vector<calc32::Theme> themes() const override;
+    void setTheme(const std::string &key) override;
     void buildForm(calc32::Form form, const calc32::Page &page) override;
     void closeStatistics() override;
     void activateForm(calc32::Form form) override;

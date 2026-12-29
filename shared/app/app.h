@@ -43,6 +43,7 @@ private:
     Units    m_units;
     int  m_language = 0;                                // chosen: 0 as in the system, 1 the first of languages()
     const Language *m_lang;                             // of the interface; the number format always follows the system
+    std::vector<Theme> m_themes;                        // of the window
     int  m_theme = 0;
     int  m_scale = 0;                                   // chosen: index into scales
     int  m_startScale = 0;                              // the window has this one until a restart

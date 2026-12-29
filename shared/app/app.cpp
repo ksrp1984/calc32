@@ -1,7 +1,6 @@
 #include "app.h"
 #include "constants.h"
 #include "layout.h"
-#include "themes.h"
 #include "calc_core.h"
 #include <algorithm>
 #include <cstdlib>
@@ -36,8 +35,11 @@ void App::start()
     m_expression = m_settings.value("expression") == "true";
     m_bits = m_settings.value("bits") == "true";
     m_scale = m_startScale = scaleFromKey(m_settings.value("scale"));
-    m_theme = themeFromKey(m_settings.value("theme"));
-    m_window.setTheme(themes[m_theme]);
+    const std::string theme = m_settings.value("theme");
+    m_themes = m_window.themes();
+    m_theme = 0;                                                    // unknown: the usual one
+    for (size_t i = 0; i < m_themes.size(); i++) if (m_themes[i].key == theme) m_theme = int(i);
+    m_window.setTheme(m_themes[size_t(m_theme)].key);
     const std::string language = m_settings.value("language");
     int chosen = 0;                                                 // unknown: as in the system
     for (size_t i = 0; i < languages().size(); i++) if (languages()[i].code() == language) chosen = int(i) + 1;
@@ -82,8 +84,9 @@ void App::setLanguage(int language)
 void App::setTheme(int theme)
 {
     m_theme = theme;
-    m_window.setTheme(themes[theme]);
-    m_settings.setValue("theme", themes[theme].key);
+    const std::string &key = m_themes[size_t(theme)].key;
+    m_window.setTheme(key);
+    m_settings.setValue("theme", key);
     refresh();
 }
 
@@ -113,7 +116,7 @@ void App::buildPage()
     m_page = mainPage(core_layout(), *m_lang, m_history, m_expression, m_bits);
     m_window.buildForm(Form::Main, m_page);
     m_decimalMenu = core_checked(IDC_RADIO_DEC);
-    m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, *m_lang));
+    m_window.buildMenu(menuBar(core_layout(), m_decimalMenu, *m_lang, m_themes));
     refresh();
 }
 
@@ -122,7 +125,7 @@ void App::buildPage()
 void App::refresh()
 {
     const bool decimal = core_checked(IDC_RADIO_DEC);
-    if (decimal != m_decimalMenu) m_window.buildMenu(menuBar(core_layout(), m_decimalMenu = decimal, *m_lang));
+    if (decimal != m_decimalMenu) m_window.buildMenu(menuBar(core_layout(), m_decimalMenu = decimal, *m_lang, m_themes));
     m_window.showState(state());
 }
 
@@ -179,7 +182,7 @@ State App::state() const
     s[IDM_HISTORY].checked         = m_history;
     s[IDM_EXPRESSION].checked      = m_expression;
     s[IDM_BITS].checked            = m_bits;
-    for (int i = 0; i < themeCount; i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
+    for (int i = 0; i < int(m_themes.size()); i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < constantCount; i++) s[IDM_CONSTANT_FIRST + i].enabled = core_enabled(IDC_BUTTON_PI);
     for (int i = 0; i <= int(languages().size()); i++) s[IDM_LANGUAGE_FIRST + i].checked = i == m_language;
     for (int i = 0; i < scaleCount; i++)  s[IDM_SCALE_FIRST + i].checked = i == m_scale;
@@ -210,7 +213,7 @@ void App::command(int id)
     for (const auto &m : menuRadio)
         if (m.idm == id) id = m.idc;
 
-    if (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + themeCount) { setTheme(id - IDM_THEME_FIRST); return; }
+    if (id >= IDM_THEME_FIRST && id < IDM_THEME_FIRST + int(m_themes.size())) { setTheme(id - IDM_THEME_FIRST); return; }
     if (id >= IDM_SCALE_FIRST && id < IDM_SCALE_FIRST + scaleCount) { setScale(id - IDM_SCALE_FIRST); return; }
     if (id >= IDM_CONSTANT_FIRST && id < IDM_CONSTANT_FIRST + constantCount) {
         core_constant(constants[id - IDM_CONSTANT_FIRST].symbol, constants[id - IDM_CONSTANT_FIRST].value);

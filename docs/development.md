@@ -40,8 +40,34 @@ The wrapper `shared/engine/number.cpp` works around weak spots of Ratpack: logar
 
 ## Themes
 
-`Options -> Theme`: Light (default), Dark, Classic. The choice is saved. Colours are in the `themes[]` table in
-`shared/app/themes.cpp`, the look of the buttons in Qt is in `frontends/qt/theme.cpp`; a new theme is one more row in each and a title.
+`Options -> Theme`: Light (default), Classic, Dark. The choice is saved. `shared/app` knows no colours: `Window::themes()` tells which themes a
+frontend has, and every button has a `Role`, the group it belongs to.
+
+In Qt a theme is a file, `frontends/qt/themes/*.qss`. Every file there becomes a part of the program and an item of the menu.
+
+* It begins with the block `Theme`: the title, the Qt style, and the colours for everything that Qt paints by itself, such as menus and lists.
+  Qt passes over this block; `theme.cpp` reads it. The rules can use these colours: `palette(window)`, `palette(base)`, `palette(text)`,
+  `palette(highlight)`, `palette(highlighted-text)`, `palette(link)`.
+* The rest is a [Qt style sheet](https://doc.qt.io/qt-6/stylesheet-syntax.html). `QPushButton` is for all buttons, a group changes what is
+  different: `QPushButton[role="digit"]`. If a button has neither a background nor a border of its own, the Qt style draws it. Of two rules that
+  are equally exact the later one counts, so `QPushButton:disabled` comes after the groups.
+* A theme sets colours, gradients, borders and round corners. Sizes, margins and fonts are the same in all themes; the tests refuse them in a theme.
+
+| Role | Buttons |
+|---|---|
+| `digit` | 0 to 9, A to F, the decimal point, +/- |
+| `operator` | + - * / Mod And Or Xor Not Lsh Int |
+| `equals` | = |
+| `function` | sin, ln, Exp, F-E, the parentheses and the others of the scientific mode |
+| `simple` | Sqrt, %, 1/x (in the scientific mode a `function`), pi |
+| `memory` | MC MR MS M+ |
+| `clear` | Back CE C |
+| `statistics` | Sta Ave Sum s Dat |
+| `bit` | the bits of the number; `:checked` is 1 |
+
+`QLabel[role="bit-number"]` are the small numbers next to the bits, `#expression` is the line above the number, its border the thin line below it.
+
+The title in the menu is `theme.<name of the file>` in `shared/languages`; without one it is `name` of the file.
 
 `Options -> Scale`: the values are in `scales[]` in `shared/app/layout.h`. `main.cpp` puts the saved one into `QT_SCALE_FACTOR`;
 Qt reads it only at start, hence the restart.

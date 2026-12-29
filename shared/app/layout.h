@@ -17,7 +17,7 @@ int scaleFromKey(const std::string &key);                            // index in
 // history: with the panel on the right; expression: with the line above the number; bits: with the bits of the number below it
 Page mainPage(int layout, const Language &lang, bool history, bool expression, bool bits);
 Page statisticsPage(const Language &lang);
-std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang);
+std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang, const std::vector<Theme> &themes);
 std::string unitName(int ids, const Language &lang);                // IDS_* of a unit or a category in conv_table
 std::string aboutText(const Language &lang, const std::string &toolkit);
 

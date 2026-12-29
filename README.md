@@ -12,7 +12,7 @@ A classic Windows XP-style calculator for Linux, built with Qt.
 
 * Standard and scientific modes, Hex / Oct / Bin, statistics, unit conversion
 * 32-digit precision: `0.1 + 0.2 - 0.3` is exactly 0, `1 / 3 * 3` is exactly 1. Numbers up to almost 10^10000
-* Light, dark and classic themes (`Options -> Theme`)
+* Light, dark and classic themes (`Options -> Theme`), each in [a style sheet of its own](docs/development.md#themes)
 * Constants in a menu: speed of light (c), Planck constant (h) and others, CODATA 2022, SI units (scientific mode)
 * A line above the number shows all that has been typed, such as `((2 + 3) + 4) * 2` (`Options -> Expression line`, Ctrl+E)
 * History of calculations in a panel on the right (`Options -> History`, Ctrl+H); a double click brings a result back,

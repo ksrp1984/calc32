@@ -1346,16 +1346,6 @@ int core_checked(int idc)
     return idc == (int)calc.base || idc == (int)calc.size || idc == (int)calc.degr;
 }
 
-int core_color(int idc)
-{
-    unsigned int x;
-    if (idc == IDC_BUTTON_RX && calc.layout != CALC_LAYOUT_SCIENTIFIC)
-        return CALC_CLR_BLUE;
-    for (x = 0; x < SIZEOF(key2code); x++)
-        if (key2code[x].idc == idc) return key2code[x].col;
-    return -1;
-}
-
 int core_press(int idc)
 {
     if (!core_enabled(idc) || !core_visible(idc)) return 0;
