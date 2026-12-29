@@ -771,6 +771,27 @@ TEST_CASE("the file of the settings")
     CHECK(settings.value("theme") == "");
 }
 
+// The dialogs belong to Windows: this one opens and closes with the button OK
+TEST_CASE("the dialog About")
+{
+    Calculator c;
+    static std::string title;
+    title.clear();
+    const UINT_PTR timer = SetTimer(nullptr, 0, 50, [](HWND, UINT, UINT_PTR, DWORD) {
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
+            wchar_t type[16] = L"";
+            GetClassNameW(w, type, 16);
+            if (lstrcmpW(type, L"#32770") != 0 || !IsWindowVisible(w)) return TRUE;
+            title = Calculator::text(w);
+            PostMessageW(w, WM_COMMAND, IDOK, 0);
+            return FALSE;
+        }, 0);
+    });
+    c.window.showAbout("Calc32", "1.0", "text");
+    KillTimer(nullptr, timer);
+    CHECK(title == "Calc32");
+}
+
 TEST_CASE("Windows itself")
 {
     const System s = windowsSystem();

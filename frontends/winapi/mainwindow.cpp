@@ -3,6 +3,7 @@
 #include "system.h"
 #include "calc_core.h"
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <cstdio>
@@ -14,26 +15,6 @@ using calc32::Part;
 
 static const int DISPLAY_FONT = 19, DISPLAY_FONT_MIN = 6, EXPRESSION = 18;      // pixels at 100%; EXPRESSION: its height with the thin line below it
 static const UINT WM_COMMAND_LATER = WM_APP + 1, WM_CHOOSE_LATER = WM_APP + 2;  // a command can delete the control that it comes from
-
-#ifndef WM_DPICHANGED
-#define WM_DPICHANGED 0x02E0
-#endif
-
-template <class F> static F *function(const wchar_t *library, const char *name)         // that not every Windows has
-{
-    const HMODULE module = LoadLibraryW(library);
-    return module ? reinterpret_cast<F *>(reinterpret_cast<void *>(GetProcAddress(module, name))) : nullptr;
-}
-
-static int dpiOf(HWND window)
-{
-    static auto *get = function<UINT WINAPI(HWND)>(L"user32.dll", "GetDpiForWindow");
-    if (get) return int(get(window));
-    HDC dc = GetDC(nullptr);
-    const int dpi = GetDeviceCaps(dc, LOGPIXELSX);
-    ReleaseDC(nullptr, dc);
-    return dpi;
-}
 
 static void deleteMenu(HMENU menu)                          // with the brushes
 {
@@ -63,7 +44,7 @@ MainWindow::MainWindow(int percent) : m_percent(percent)
     InitCommonControlsEx(&classes);
     m_painter.set(::themes().front(), 1);
     create(m_main, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, 0, nullptr);
-    rescale(dpiOf(m_main.window));
+    rescale(int(GetDpiForWindow(m_main.window)));
 }
 
 MainWindow::~MainWindow()
@@ -118,11 +99,10 @@ std::vector<calc32::Theme> MainWindow::themes() const
     return list;
 }
 
-static void darkTitle(HWND window, bool dark)               // Windows 10 and later; the others ignore it
+static void darkTitle(HWND window, bool dark)
 {
-    static auto *set = function<HRESULT WINAPI(HWND, DWORD, LPCVOID, DWORD)>(L"dwmapi.dll", "DwmSetWindowAttribute");
     const BOOL value = dark;
-    if (set) set(window, 20, &value, sizeof value);         // DWMWA_USE_IMMERSIVE_DARK_MODE
+    DwmSetWindowAttribute(window, 20, &value, sizeof value);        // DWMWA_USE_IMMERSIVE_DARK_MODE; the first versions of Windows 10 ignore it
 }
 
 void MainWindow::setTheme(const std::string &key)
@@ -572,11 +552,9 @@ static int dialog(HWND owner, const std::wstring &title, const std::wstring &hea
     config.cButtons = UINT(list.size());
     config.pButtons = list.empty() ? nullptr : list.data();
     if (list.empty()) config.dwCommonButtons = TDCBF_OK_BUTTON;
-    static auto *show = function<HRESULT WINAPI(const TASKDIALOGCONFIG *, int *, int *, BOOL *)>(L"comctl32.dll", "TaskDialogIndirect");
     int pressed = 0;
-    if (show && SUCCEEDED(show(&config, &pressed, nullptr, nullptr))) return pressed;
-    const std::wstring all = (heading.empty() ? L"" : heading + L"\n\n") + text;        // without the newer controls
-    return MessageBoxW(owner, all.c_str(), title.c_str(), list.empty() ? MB_OK : MB_YESNO | MB_ICONQUESTION) == IDYES ? 100 : 0;
+    TaskDialogIndirect(&config, &pressed, nullptr, nullptr);
+    return pressed;
 }
 
 void MainWindow::showAbout(const std::string &name, const std::string &version, const std::string &text)
