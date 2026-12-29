@@ -220,6 +220,7 @@ unit.length.zhang = Zhang
 unit.power.btus-per-minute = British Thermal Units per minute
 unit.power.fps-per-minute = Foot-Pounds per minute
 unit.power.horsepower = Horsepower
+unit.power.horsepower-metric = Horsepower (metric)
 unit.power.kilowatts = Kilowatts
 unit.power.megawatts = Megawatts
 unit.power.watts = Watts

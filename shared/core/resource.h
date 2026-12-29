@@ -270,6 +270,7 @@
 #define IDS_POWER_KILOWATTS             2703
 #define IDS_POWER_MEGAWATTS             2704
 #define IDS_POWER_WATTS                 2705
+#define IDS_POWER_HORSEPOWER_METRIC     2706
 
 /* TYPE OF PRESSURES */
 #define IDS_PRESSURE_ATMOSPHERES        2800

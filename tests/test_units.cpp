@@ -67,6 +67,7 @@ static const std::vector<Category> categories = {
         { "British Thermal Units per minute", "британская тепловая единица в минуту", BTU / 60 },
         { "Foot-Pounds per minute", "футофунт в минуту", FOOT * POUND * GRAVITY / 60 },
         { "Horsepower", "лошадиная сила (британская)", 550 * FOOT * POUND * GRAVITY },
+        { "Horsepower (metric)", "лошадиная сила (метрическая)", 75 * GRAVITY },
     } },
     { "Pressure", "Давление", {                 // pascals
         { "Pascals", "паскаль", 1 }, { "Hectopascals", "гектопаскаль", 100 }, { "Kilopascals", "килопаскаль", 1000 }, { "Bars", "бар", 1e5 },

@@ -18,7 +18,8 @@ int dx(int v) { return int(std::lround(v * SCALE * 6 / 4.0)); }
 int dy(int v) { return int(std::lround(v * SCALE * 13 / 8.0)); }
 // The display is taller than in ReactOS: everything below is shifted down
 const int DISPLAY_EXTRA = 15;
-const int HISTORY_WIDTH = 296;                                      // 32 digits, the sign and an exponent fit on one line
+const int HISTORY_WIDTH = 288;                                      // 32 digits, the sign and an exponent fit on one line
+const int HISTORY_GAP = 4;                                          // about as between two buttons
 const int EXPRESSION_HEIGHT = 16;
 
 calc32::Role role(int id)
@@ -173,14 +174,16 @@ static void addBits(Page &p, const Language &lang)
 static void addHistory(Page &p, const Language &lang)
 {
     const auto display = std::find_if(p.controls.begin(), p.controls.end(), [](const Control &c) { return c.kind == Kind::Display; });
-    int bottom = 0;                                                 // of the lowest button
-    for (const Control &c : p.controls)
+    int bottom = 0, right = 0;                                      // of the buttons and the display
+    for (const Control &c : p.controls) {
         if (c.kind == Kind::Button) bottom = std::max(bottom, c.rect.y + c.rect.h);
-    const int x = p.width, y = display->rect.y, w = HISTORY_WIDTH - display->rect.x, broom = 22, bar = 18;
+        if (c.kind == Kind::Button || c.kind == Kind::Display) right = std::max(right, c.rect.x + c.rect.w);
+    }
+    const int x = right + HISTORY_GAP, y = display->rect.y, w = HISTORY_WIDTH, broom = 22, bar = 18;
     p.controls.push_back({ IDC_LIST_HISTORY, Kind::History, "", { x, y, w, bottom - y }, Role::Plain, { displayMenu(lang).front() } });       // Copy
     p.controls.push_back({ IDC_BUTTON_CLEAR_HISTORY, Kind::Broom, lang("history.clear"),
                            { x + w - bar - broom, bottom - broom - 2, broom, broom }, Role::Plain, {} });
-    p.width += HISTORY_WIDTH;
+    p.width = x + w + display->rect.x;                              // the same margin as on the left
 }
 
 Page mainPage(int layout, const Language &lang, bool history, bool expression, bool bits)

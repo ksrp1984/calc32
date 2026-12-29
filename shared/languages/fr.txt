@@ -220,6 +220,7 @@ unit.length.zhang = Zhang
 unit.power.btus-per-minute = BTU par minute
 unit.power.fps-per-minute = Pieds-livres par minute
 unit.power.horsepower = Chevaux-vapeur britanniques (hp)
+unit.power.horsepower-metric = Chevaux-vapeur (ch)
 unit.power.kilowatts = Kilowatts
 unit.power.megawatts = Mégawatts
 unit.power.watts = Watts

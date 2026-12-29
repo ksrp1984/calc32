@@ -1598,13 +1598,22 @@ TEST_CASE("layout")
                 const Rect &a = main.controls[i].rect, &b = wide.controls[i].rect;
                 CHECK((a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h));
             }
-            for (size_t i = main.controls.size(); i < wide.controls.size(); i++) CHECK(wide.controls[i].rect.x >= main.width);
             // the list is as high as everything to the left of it; the broom belongs to the menu bar, its place is in the list
             const Control &list = wide.controls[main.controls.size()], broom = wide.controls.back();
             REQUIRE(list.kind == Kind::History);
             REQUIRE(broom.kind == Kind::Broom);
             CHECK(broom.text == (russian ? "Очистить журнал" : "Clear history"));
             CHECK(list.rect.y + list.rect.h == bottom);
+            // as near as two buttons, in every mode; the margins of the window are equal
+            int right = 0, left = main.width;
+            for (const Control &c : main.controls) {
+                if (c.kind != Kind::Button && c.kind != Kind::Display) continue;
+                right = std::max(right, c.rect.x + c.rect.w);
+                left = std::min(left, c.rect.x);
+            }
+            CHECK(list.rect.x == right + 4);
+            CHECK(list.rect.w == 288);
+            CHECK(wide.width == list.rect.x + list.rect.w + left);
             CHECK(broom.rect.x > list.rect.x);
             CHECK(broom.rect.x + broom.rect.w < list.rect.x + list.rect.w);
             CHECK(broom.rect.y > list.rect.y);
@@ -1692,11 +1701,11 @@ TEST_CASE("places of the controls")
         // with the bits, the expression line and the history
         const struct { int layout, height; std::map<int, Place> places; } full[] = {
             { LAYOUT_SCIENTIFIC, 362, { { 63, { 8, 64, 13, 16 } }, { 60, { 47, 64, 13, 16 } }, { 59, { 63, 64, 13, 16 } }, { 32, { 483, 64, 13, 16 } }, { 0, { 483, 82, 13, 16 } },
-                { IDC_LIST_HISTORY, { 521, 2, 288, 351 } }, { IDC_BUTTON_CLEAR_HISTORY, { 769, 329, 22, 22 } } } },
+                { IDC_LIST_HISTORY, { 516, 2, 288, 351 } }, { IDC_BUTTON_CLEAR_HISTORY, { 764, 329, 22, 22 } } } },
             { LAYOUT_STANDARD, 336, { { 63, { 8, 64, 13, 16 } }, { 48, { 241, 64, 13, 16 } }, { 15, { 8, 118, 13, 16 } }, { 0, { 241, 118, 13, 16 } },
-                { IDC_LIST_HISTORY, { 279, 2, 288, 325 } }, { IDC_BUTTON_CLEAR_HISTORY, { 527, 303, 22, 22 } } } },
+                { IDC_LIST_HISTORY, { 275, 2, 288, 325 } }, { IDC_BUTTON_CLEAR_HISTORY, { 523, 303, 22, 22 } } } },
             { LAYOUT_CONVERSION, 303, { { 63, { 8, 64, 13, 16 } }, { 32, { 489, 64, 13, 16 } }, { 7, { 395, 82, 13, 16 } }, { 0, { 489, 82, 13, 16 } },
-                { IDC_LIST_HISTORY, { 528, 2, 288, 289 } }, { IDC_BUTTON_CLEAR_HISTORY, { 776, 267, 22, 22 } } } } };
+                { IDC_LIST_HISTORY, { 527, 2, 288, 289 } }, { IDC_BUTTON_CLEAR_HISTORY, { 775, 267, 22, 22 } } } } };
         for (const auto &m : full) {
             const Page page = mainPage(m.layout, language(russian), true, true, true);
             CHECK(page.height == m.height);

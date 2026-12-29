@@ -1350,9 +1350,9 @@ private slots:
         open(LAYOUT_SCIENTIFIC, "ru", Dark);
         const QSize plain = w->size();
         triggerMenu(QStringLiteral("Журнал"));
-        QTRY_COMPARE(w->size(), plain + QSize(296, 0));
+        QTRY_COMPARE(w->size(), plain + QSize(291, 0));
         triggerMenu(QStringLiteral("Строка выражения"));
-        QTRY_COMPARE(w->size(), plain + QSize(296, 16));
+        QTRY_COMPARE(w->size(), plain + QSize(291, 16));
         auto *list = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
         QCOMPARE(list->geometry().top(), expression()->parentWidget()->geometry().top());
         click(QStringLiteral("( ( 2 + 3 ) + 4 ) * 2 ="));
@@ -1425,7 +1425,7 @@ private slots:
             // the history and the expression line fit, too
             triggerMenu(QStringLiteral("Журнал"));
             triggerMenu(QStringLiteral("Строка выражения"));
-            QTRY_COMPARE(w->size(), plain + QSize(296, 16 + panel));
+            QTRY_COMPARE(w->size(), plain + QSize(l == LAYOUT_SCIENTIFIC ? 291 : l == LAYOUT_STANDARD ? 292 : 295, 16 + panel));
             clickBit(0);
             QCOMPARE(expression()->text(), QStringLiteral("11"));
             triggerMenu(QStringLiteral("Журнал"));

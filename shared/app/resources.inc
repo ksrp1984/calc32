@@ -282,6 +282,7 @@ static const struct { int id; const char *key; } unitNames[] = {
     { IDS_POWER_BTUS_PER_MINUTE, "unit.power.btus-per-minute" },
     { IDS_POWER_FPS_PER_MINUTE, "unit.power.fps-per-minute" },
     { IDS_POWER_HORSEPOWER, "unit.power.horsepower" },
+    { IDS_POWER_HORSEPOWER_METRIC, "unit.power.horsepower-metric" },
     { IDS_POWER_KILOWATTS, "unit.power.kilowatts" },
     { IDS_POWER_MEGAWATTS, "unit.power.megawatts" },
     { IDS_POWER_WATTS, "unit.power.watts" },

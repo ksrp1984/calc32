@@ -222,6 +222,7 @@ unit.length.zhang = чжан
 unit.power.btus-per-minute = британская тепловая единица в минуту
 unit.power.fps-per-minute = футофунт в минуту
 unit.power.horsepower = лошадиная сила (британская)
+unit.power.horsepower-metric = лошадиная сила (метрическая)
 unit.power.kilowatts = киловатт
 unit.power.megawatts = мегаватт
 unit.power.watts = ватт
