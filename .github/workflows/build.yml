@@ -21,7 +21,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake g++ make file dpkg-dev \
             qt6-base-dev libmpfr-dev desktop-file-utils fonts-dejavu-core
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           cmake -S . -B build
@@ -34,7 +34,7 @@ jobs:
           (cd build && cpack)
           dpkg-deb --info build/*.deb
           dpkg-deb --contents build/*.deb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: deb
           path: build/*.deb
@@ -50,7 +50,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake g++ make libmpfr-dev
           ! dpkg -l | grep -i libqt
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           cmake -S . -B build -DBUILD_GUI=OFF
@@ -63,7 +63,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps: &shared-code
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: runner.os == 'macOS'
         run: |
           brew install mpfr
@@ -75,7 +75,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --verbose
       - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: exe
           path: build/Release/calc32.exe
@@ -96,7 +96,7 @@ jobs:
         image: ['debian:12', 'debian:13', 'ubuntu:24.04']
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: deb
       - name: Install
@@ -130,12 +130,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: deb
           path: files
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: exe
           path: files
