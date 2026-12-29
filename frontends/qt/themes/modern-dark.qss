@@ -11,7 +11,7 @@ Theme {
 }
 
 /* Flat: no frames, the groups differ by the shade of their keys */
-QPushButton { background: #313339; border: 0px; border-radius: 4px; color: palette(text); }
+QPushButton { background: #313339; border: 0px; border-radius: 2px; color: palette(text); }
 QPushButton:hover { background: #3C3F46; }
 QPushButton:pressed { background: #292B30; }
 QPushButton[role="digit"] { background: #3B3E44; font-weight: normal; }
