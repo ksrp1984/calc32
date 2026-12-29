@@ -50,7 +50,7 @@ To uninstall: `sudo cmake --build build --target uninstall` (keep the `build` di
 * `(2) (3) =` gives 6: "(" after a number multiplies. XP dropped the first number: 3.
 * Cube roots of negative numbers work; XP shows an error.
 
-Everything else is checked against the real XP `calc.exe` on about 3000 examples: see [the comparison](docs/xp-comparison.md).
+Everything else is checked against the real XP `calc.exe` on about 6500 examples: see [the comparison](docs/xp-comparison.md).
 
 ## Development
 
