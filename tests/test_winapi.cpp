@@ -7,6 +7,7 @@
 #include "calc_core.h"
 #include <commctrl.h>
 #include <cstdlib>
+#include <cwchar>
 #include <functional>
 #include <random>
 #include <set>
@@ -686,6 +687,21 @@ TEST_CASE("nothing is left behind")
     const DWORD open = objects();
     for (int i = 0; i < 5; i++) user(c);
     CHECK(objects() <= open + 2);
+}
+
+// What Windows and virus scanners read about the file; the tests are linked with the same resources
+TEST_CASE("the file says what it is")
+{
+    auto resource = [](int id, LPCWSTR type) {
+        const HRSRC found = FindResourceW(nullptr, MAKEINTRESOURCEW(id), type);
+        REQUIRE(found);
+        return std::string(static_cast<const char *>(LockResource(LoadResource(nullptr, found))), SizeofResource(nullptr, found));
+    };
+    const std::string version = resource(1, RT_VERSION), manifest = resource(1, RT_MANIFEST);
+    for (const wchar_t *text : { L"ksrp1984", L"OriginalFilename", L"calc32.exe", L"LegalCopyright", L"ProductVersion", L"" CALC_VERSION })
+        CHECK(version.find(std::string(reinterpret_cast<const char *>(text), std::wcslen(text) * sizeof(wchar_t))) != std::string::npos);
+    CHECK(manifest.find("asInvoker") != std::string::npos);
+    CHECK(manifest.find("Common-Controls") != std::string::npos);
 }
 
 TEST_CASE("Windows itself")
