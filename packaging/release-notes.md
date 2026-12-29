@@ -1,11 +1,12 @@
 **New: Calc32 for Windows.** One file, `calc32.exe`, made with nothing but the Windows API. It has the same modes, themes, languages, history
 and bits as the version for Linux, and the same calculation.
 
-`calc32.exe` was in 1.5.1 for a short time only, because Microsoft Defender took a copy of it for a virus on one computer. Here it also says who made it and
-that it needs no administrator rights. It is built by GitHub from this source; the SHA-256 of the file is next to it in the list below.
+Microsoft Defender may take `calc32.exe` for something bad and show a name that ends with `!ml`, such as `Wacatac.B!ml`. That is a guess of a trained model
+about a new file without a signature, not a known virus. The file is built by GitHub from this source, and its SHA-256 is in the list below.
 
 **Changed since 1.5:**
 
+* Windows: a new scale is shown at once, the number and the history stay. The settings are in `%APPDATA%\calc32\calc32.ini`.
 * Hex, Dec, Degrees, Inv and the others stand in the middle of their frames, not at the left side.
 * Modern light and Modern dark: the memory buttons can be told from the window, and there is a line between the expression and the number.
 
