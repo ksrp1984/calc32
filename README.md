@@ -28,7 +28,7 @@ A classic Windows XP-style calculator for Linux (Qt) and Windows (one file, noth
 ## Installation
 
 **Windows** 10 / 11 (64-bit): download `calc32.exe` from [Releases](https://github.com/ksrp1984/calc32/releases) and start it; there is
-nothing to install. The file is not signed, so Windows may ask before the first start. The settings are kept in the registry, in `HKEY_CURRENT_USER\Software\calc32`.
+nothing to install. The file is not signed, so Windows may ask before the first start. The settings are kept in `%APPDATA%\calc32\calc32.ini`.
 
 **Package** for Debian 12 / 13 and Ubuntu 24.04 (amd64), any desktop: download the `.deb` from
 [Releases](https://github.com/ksrp1984/calc32/releases) and run

@@ -35,21 +35,28 @@ struct Recorder : Window {
     void flashButton(int id) override { w.flashButton(id); }
     void showAbout(const std::string &name, const std::string &version, const std::string &text) override { about = name + " " + version + "\n" + text; }
     bool ask(const std::string &, const std::string &text, const std::string &, const std::string &) override { question = text; return answer; }
-    void restart() override { w.restart(); }
+    bool setScale(int percent) override { return w.setScale(percent); }
     std::string selectedText() const override { return w.selectedText(); }
     int selectedRow() const override { return w.selectedRow(); }
 };
 
-const wchar_t *const testKey = L"Software\\calc32-test";
+// Settings of their own, in the folder for temporary files
+std::wstring testFolder()
+{
+    wchar_t folder[MAX_PATH] = L"";
+    GetTempPathW(MAX_PATH, folder);
+    return std::wstring(folder) + L"calc32-test-\u0442\u0435\u0441\u0442";      // the name of a user can be Russian, too
+}
+void removeSettings() { DeleteFileW(IniSettings::file().c_str()); RemoveDirectoryW(IniSettings::folder.c_str()); }
 
 struct Calculator {
     MainWindow window;
     Recorder recorder;
     WinClipboard clipboard;
-    RegistrySettings settings;
+    IniSettings settings;
     App app;
 
-    static MainWindow &fresh(MainWindow &w) { RegistrySettings::path = testKey; RegDeleteTreeW(HKEY_CURRENT_USER, testKey); return w; }
+    static MainWindow &fresh(MainWindow &w) { IniSettings::folder = testFolder(); removeSettings(); return w; }
     explicit Calculator(int layout = LAYOUT_SCIENTIFIC, std::map<std::string, std::string> saved = {}, int percent = 100)
         : window(percent), recorder(fresh(window)), app(recorder, clipboard, settings, { ",", "\xC2\xA0", "ru", "Windows API" })
     {
@@ -59,7 +66,7 @@ struct Calculator {
         window.show();
         pump();
     }
-    ~Calculator() { RegDeleteTreeW(HKEY_CURRENT_USER, testKey); }
+    ~Calculator() { removeSettings(); }
 
     // The message loop of main.cpp
     void pump()
@@ -619,9 +626,20 @@ TEST_CASE("another monitor")
     c.click(IDC_BUTTON_STA);
     RECT before, r;
     GetClientRect(c.window.window(), &before);
+    SetWindowPos(c.window.window(), nullptr, 100, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    static std::vector<RECT> places;                                        // of the window, one after another
+    places.clear();
+    SetWindowSubclass(c.window.window(), [](HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
+        if (m == WM_WINDOWPOSCHANGED) { RECT now; GetWindowRect(w, &now); places.push_back(now); }
+        return DefSubclassProc(w, m, wp, lp);
+    }, 77, 0);
+    RECT old;
+    GetWindowRect(c.window.window(), &old);
     const RECT place = { 10, 10, 900, 900 };
     SendMessageW(c.window.window(), WM_DPICHANGED, MAKEWPARAM(144, 144), LPARAM(&place));
     c.pump();
+    REQUIRE_FALSE(places.empty());
+    for (const RECT &p : places) if (p.right - p.left != old.right - old.left) CHECK((p.left == 10 && p.top == 10));     // it grows only where it belongs
     GetClientRect(c.window.window(), &r);
     CHECK(r.right == c.window.painter().px(c.recorder.main.width));
     CHECK(r.right > before.right * 14 / 10);
@@ -656,11 +674,40 @@ TEST_CASE("closing saves the place and the settings")
     RECT r;
     GetWindowRect(c.window.window(), &r);
     CHECK(r.left < 20000);
-    c.recorder.answer = true;
-    c.choose(IDM_SCALE_FIRST + 2);
-    CHECK_FALSE(c.recorder.question.empty());
-    CHECK(c.window.restartRequested());
-    CHECK(c.quit);
+}
+
+// At once and without a question; the calculation and all windows stay
+TEST_CASE("another scale")
+{
+    Calculator c(LAYOUT_SCIENTIFIC, { { "history", "true" }, { "bits", "true" } });
+    c.type("2+3=");
+    c.click(IDC_BUTTON_MS);
+    c.type("1234");
+    c.click(IDC_BUTTON_STA);
+    const HWND window = c.window.window(), seven = c.control(IDC_BUTTON_7);
+    const int one = c.window.painter().px(1000);
+    for (int i : { 2, scaleCount - 1, 1, 0 }) {
+        INFO("scale " << scales[i]);
+        c.choose(IDM_SCALE_FIRST + i);
+        CHECK(c.window.painter().px(1000) == one * scales[i] / 100);
+        RECT r;
+        GetClientRect(window, &r);
+        CHECK((r.right == c.window.painter().px(c.recorder.main.width) && r.bottom == c.window.painter().px(c.recorder.main.height)));
+        GetClientRect(c.window.statistics(), &r);
+        CHECK((r.right == c.window.painter().px(c.recorder.statistics.width) && r.bottom == c.window.painter().px(c.recorder.statistics.height)));
+        const RECT place = placeIn(window, seven);
+        for (const Control &k : c.recorder.main.controls) if (k.id == IDC_BUTTON_7) CHECK(place.left == c.window.painter().px(k.rect.x));
+        CHECK(c.settings.value("scale") == std::to_string(scales[i]));
+        CHECK(c.recorder.state.at(IDM_SCALE_FIRST + i).checked);
+        CHECK(c.lcd() == "1234,");
+        CHECK(wrong(c) == "");
+    }
+    CHECK(c.control(IDC_BUTTON_7) == seven);                                // even the controls are the same
+    CHECK(c.recorder.state.at(IDC_LIST_HISTORY).list.size() == 1);
+    c.click(IDC_BUTTON_MR);
+    CHECK(c.lcd() == "5,");
+    CHECK(c.recorder.question.empty());
+    CHECK_FALSE(c.quit);
 }
 
 // Fonts, brushes and bitmaps: the second time takes no more than the first. (Wine always counts 0)
@@ -702,6 +749,26 @@ TEST_CASE("the file says what it is")
         CHECK(version.find(std::string(reinterpret_cast<const char *>(text), std::wcslen(text) * sizeof(wchar_t))) != std::string::npos);
     CHECK(manifest.find("asInvoker") != std::string::npos);
     CHECK(manifest.find("Common-Controls") != std::string::npos);
+}
+
+TEST_CASE("the file of the settings")
+{
+    IniSettings::folder = testFolder();
+    removeSettings();
+    IniSettings settings;
+    CHECK(settings.value("theme") == "");                                   // neither the file nor its folder is there
+    settings.setValue("theme", "modern-dark");
+    settings.setValue("pos", "-7 66");
+    settings.setValue("theme", "dark");
+    CHECK(GetFileAttributesW(IniSettings::file().c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(IniSettings().value("theme") == "dark");
+    CHECK(settings.value("pos") == "-7 66");
+    CHECK(settings.value("layout") == "");
+    removeSettings();
+    CHECK(GetFileAttributesW(IniSettings::folder.c_str()) == INVALID_FILE_ATTRIBUTES);
+    IniSettings::folder.clear();                                            // no %APPDATA%: nothing is saved, nothing breaks
+    settings.setValue("theme", "dark");
+    CHECK(settings.value("theme") == "");
 }
 
 TEST_CASE("Windows itself")

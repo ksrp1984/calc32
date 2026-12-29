@@ -52,7 +52,7 @@ It is built on Windows by default (`-DFRONTEND=qt` chooses Qt there):
 | `mainwindow.cpp` | The windows, controls, menus and keys: implements `Window` |
 | `draw.cpp` | How everything looks |
 | `history.cpp` | The panel of the history |
-| `system.cpp` | Clipboard, settings (`HKCU\Software\calc32`), what the system prefers |
+| `system.cpp` | Clipboard, settings (`%APPDATA%\calc32\calc32.ini`), what the system prefers |
 
 Buttons, the display and the lists are controls of Windows; it lets the program draw them (`WM_DRAWITEM`). The title bar and the height of the menu bar
 belong to the system. `tests/test_winapi.cpp` sends the window the same messages as Windows does. It also runs under Wine.
@@ -93,7 +93,7 @@ Hex Dec Oct Bin and others, `QFrame[role="indicator"]` the small fields for M an
 The title in the menu is `theme.<name of the file>` in `shared/languages`; without one it is `name` of the file.
 
 `Options -> Scale`: the values are in `scales[]` in `shared/app/layout.h`. In Qt `main.cpp` puts the saved one into `QT_SCALE_FACTOR`;
-Qt reads it only at start, hence the restart. On Windows it multiplies the scale of the monitor.
+Qt reads it only at start, hence the restart. On Windows it multiplies the scale of the monitor and changes at once.
 The title bar is drawn by the window manager and is not affected.
 
 ## Constants

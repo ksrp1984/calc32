@@ -46,7 +46,7 @@ private:
     std::vector<Theme> m_themes;                        // of the window
     int  m_theme = 0;
     int  m_scale = 0;                                   // chosen: index into scales
-    int  m_startScale = 0;                              // the window has this one until a restart
+    int  m_startScale = 0;                              // a window that cannot change it has this one until a restart
     bool m_decimalMenu = true;                          // the menu was built for Dec
     bool m_canPaste = true;
     bool m_history = false;                             // the history panel is open

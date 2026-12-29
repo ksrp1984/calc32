@@ -16,7 +16,6 @@ public:
     const Painter &painter() const { return m_painter; }
     bool translate(const MSG &m);                       // from the message loop; true: the key was for the calculator
     void show();                                        // where it was closed, if there still is a screen
-    bool restartRequested() const { return m_restart; }
 
     void setEvents(calc32::Events *events) override { m_events = events; }
     std::vector<calc32::Theme> themes() const override;
@@ -30,7 +29,7 @@ public:
     void flashButton(int id) override;
     void showAbout(const std::string &name, const std::string &version, const std::string &text) override;
     bool ask(const std::string &title, const std::string &text, const std::string &yes, const std::string &no) override;
-    void restart() override;
+    bool setScale(int percent) override;
     std::string selectedText() const override;
     int selectedRow() const override;
 
@@ -52,7 +51,7 @@ private:
     void createControls(FormWindow &form);
     void destroyControls(FormWindow &form);
     void layOut(FormWindow &form);                      // the size of the window, places and fonts
-    void setScale(int dpi);
+    void rescale(int dpi);
     void paint(FormWindow &form, HDC dc);
     void drawControl(FormWindow &form, const DRAWITEMSTRUCT &item);
     void drawCombo(HWND box, HDC dc);
@@ -87,5 +86,4 @@ private:
     Items m_menuItems;
     calc32::State m_state;                              // of the menu
     std::map<UINT_PTR, HWND> m_flashing;
-    bool m_restart = false;
 };

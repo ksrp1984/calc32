@@ -164,7 +164,7 @@ add_library(calcwin STATIC frontends/winapi/draw.cpp frontends/winapi/history.cp
     ${CMAKE_CURRENT_BINARY_DIR}/themeFiles.cpp)
 target_include_directories(calcwin PUBLIC frontends/winapi)
 target_compile_definitions(calcwin PUBLIC UNICODE _UNICODE _WIN32_WINNT=0x0601)
-target_link_libraries(calcwin PUBLIC calcapp gdiplus comctl32 gdi32 user32 advapi32)
+target_link_libraries(calcwin PUBLIC calcapp gdiplus comctl32 gdi32 user32)
 if(MINGW)
     target_link_options(calcwin PUBLIC -static)
 endif()

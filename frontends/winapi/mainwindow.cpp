@@ -63,7 +63,7 @@ MainWindow::MainWindow(int percent) : m_percent(percent)
     InitCommonControlsEx(&classes);
     m_painter.set(::themes().front(), 1);
     create(m_main, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, 0, nullptr);
-    setScale(dpiOf(m_main.window));
+    rescale(dpiOf(m_main.window));
 }
 
 MainWindow::~MainWindow()
@@ -134,7 +134,7 @@ void MainWindow::setTheme(const std::string &key)
     if (HMENU bar = GetMenu(m_main.window)) { colourMenu(bar, "window"); DrawMenuBar(m_main.window); }
 }
 
-void MainWindow::setScale(int dpi)
+void MainWindow::rescale(int dpi)
 {
     m_dpi = dpi;
     m_scale = m_percent / 100.0 * dpi / 96;
@@ -142,6 +142,9 @@ void MainWindow::setScale(int dpi)
     m_painter.setBarHeight(MulDiv(GetSystemMetrics(SM_CYMENUSIZE), dpi, GetDeviceCaps(screen, LOGPIXELSY)));
     ReleaseDC(nullptr, screen);
     m_painter.set(m_painter.theme(), m_scale);
+    if (m_menu.empty()) return;                             // not shown yet
+    buildMenu(std::vector<calc32::Menu>(m_menu));           // the size of its items is asked only once; places the controls, too
+    if (m_stat.window) layOut(m_stat);
 }
 
 // ---------- controls ----------
@@ -586,10 +589,20 @@ bool MainWindow::ask(const std::string &title, const std::string &text, const st
     return dialog(m_main.window, wide(title), {}, wide(text), { wide(yes), wide(no) }) == 100;
 }
 
-void MainWindow::restart()
+// As if the window came to another monitor: everything stays, also the calculation
+bool MainWindow::setScale(int percent)
 {
-    m_restart = true;
-    PostMessageW(m_main.window, WM_CLOSE, 0, 0);            // saves the settings
+    if (percent == m_percent) return true;
+    m_percent = percent;
+    rescale(m_dpi);
+    MONITORINFO monitor { sizeof monitor, {}, {}, 0 };      // a larger window must not end outside the screen
+    GetMonitorInfoW(MonitorFromWindow(m_main.window, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT &area = monitor.rcWork;
+    RECT r;
+    GetWindowRect(m_main.window, &r);
+    const LONG x = std::max(std::min(r.left, area.right - (r.right - r.left)), area.left), y = std::max(std::min(r.top, area.bottom - (r.bottom - r.top)), area.top);
+    if (x != r.left || y != r.top) SetWindowPos(m_main.window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return true;
 }
 
 // ---------- drawing ----------
@@ -968,18 +981,16 @@ LRESULT MainWindow::message(FormWindow &form, HWND window, UINT m, WPARAM w, LPA
     case WM_LBUTTONDOWN: SetFocus(window); return 0;        // a click beside the controls gives the keys back to the calculator
     case WM_DPICHANGED: {
         if (!main) return 0;
-        setScale(HIWORD(w));
-        const RECT &r = *reinterpret_cast<const RECT *>(l);
+        const RECT &r = *reinterpret_cast<const RECT *>(l);     // first there, then larger: or it could be on the old monitor again
         SetWindowPos(window, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        buildMenu(std::vector<calc32::Menu>(m_menu));       // its size is asked only once
-        if (m_stat.window) layOut(m_stat);
+        rescale(HIWORD(w));
         return 0;
     }
     case WM_CLOSE:
         if (main) {
             RECT r;
             GetWindowRect(window, &r);
-            RegistrySettings().setValue("pos", std::to_string(r.left) + " " + std::to_string(r.top));
+            IniSettings().setValue("pos", std::to_string(r.left) + " " + std::to_string(r.top));
             if (m_events) m_events->closed(calc32::Form::Main);
             PostQuitMessage(0);
             ShowWindow(window, SW_HIDE);
@@ -998,7 +1009,7 @@ void MainWindow::show()
     int x = 0, y = 0;
     RECT r;
     GetWindowRect(m_main.window, &r);
-    if (std::sscanf(RegistrySettings().value("pos").c_str(), "%d %d", &x, &y) == 2) {
+    if (std::sscanf(IniSettings().value("pos").c_str(), "%d %d", &x, &y) == 2) {
         const RECT title = { x, y, x + (r.right - r.left), y + 30 };
         if (MonitorFromRect(&title, MONITOR_DEFAULTTONULL)) SetWindowPos(m_main.window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     }

@@ -36,20 +36,28 @@ void WinClipboard::setText(const std::string &text)
     if (!SetClipboardData(CF_UNICODETEXT, data)) GlobalFree(data);
 }
 
-const wchar_t *RegistrySettings::path = L"Software\\calc32";
-
-std::string RegistrySettings::value(const std::string &key) const
+static std::wstring appData()
 {
-    wchar_t text[256];
-    DWORD size = sizeof text;
-    if (RegGetValueW(HKEY_CURRENT_USER, path, wide(key).c_str(), RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS) return {};
+    wchar_t folder[MAX_PATH] = L"";
+    const DWORD length = GetEnvironmentVariableW(L"APPDATA", folder, MAX_PATH);
+    return length && length < MAX_PATH ? std::wstring(folder) + L"\\calc32" : std::wstring();
+}
+
+std::wstring IniSettings::folder = appData();
+static const wchar_t *const section = L"calc32";
+
+std::string IniSettings::value(const std::string &key) const
+{
+    wchar_t text[256] = L"";
+    if (!folder.empty()) GetPrivateProfileStringW(section, wide(key).c_str(), L"", text, 256, file().c_str());
     return narrow(text);
 }
 
-void RegistrySettings::setValue(const std::string &key, const std::string &value)
+void IniSettings::setValue(const std::string &key, const std::string &value)
 {
-    const std::wstring text = wide(value);
-    RegSetKeyValueW(HKEY_CURRENT_USER, path, wide(key).c_str(), REG_SZ, text.c_str(), DWORD((text.size() + 1) * sizeof(wchar_t)));
+    if (folder.empty()) return;                             // or Windows would look for the file in its own folder
+    CreateDirectoryW(folder.c_str(), nullptr);
+    WritePrivateProfileStringW(section, wide(key).c_str(), wide(value).c_str(), file().c_str());
 }
 
 static std::string locale(LCTYPE what)

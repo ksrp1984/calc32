@@ -90,13 +90,13 @@ void App::setTheme(int theme)
     refresh();
 }
 
-// Window libraries read their scale only at start, so the new scale needs a restart
+// Some window libraries read their scale only at start; then the new scale needs a restart
 void App::setScale(int scale)
 {
     m_scale = scale;
     m_settings.setValue("scale", std::to_string(scales[scale]));
     refresh();
-    if (scale == m_startScale) return;
+    if (m_window.setScale(scales[scale]) || scale == m_startScale) return;
     const Language &lang = *m_lang;
     if (m_window.ask("Calc32", lang("restart.question"), lang("restart.now"), lang("restart.later")))
         m_window.restart();

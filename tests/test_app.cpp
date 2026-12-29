@@ -27,7 +27,7 @@ struct FakeWindow : Window {
     std::vector<Theme> available = someThemes;
     std::string theme, about, selection, question;
     bool answer = false;
-    int restarts = 0;
+    int restarts = 0, scale = 0;                // scale: 0 if it changes only by a restart
     Page main, statistics;
     std::vector<Menu> menu;
     State state;
@@ -57,6 +57,7 @@ struct FakeWindow : Window {
         question = text + "|" + yes + "|" + no;
         return answer;
     }
+    bool setScale(int percent) override { if (scale) scale = percent; return scale != 0; }
     void restart() override { restarts++; events->closed(Form::Main); }
     std::string selectedText() const override { return selection; }
     int selectedRow() const override { return row; }
@@ -1091,6 +1092,23 @@ TEST_CASE("themes")
         for (int i = 0; i < themeCount; i++) CHECK(c.checked(IDM_THEME_FIRST + i) == (i == t));
         CHECK(c.lcd() == "42,");
     }
+}
+
+TEST_CASE("scale of a window that can change it at once")
+{
+    Calculator c;
+    c.window.scale = 100;
+    c.window.answer = true;
+    c.type("42");
+    for (const char *scale : { "150%", "200%", "100%" }) {
+        c.choose(scale);
+        CHECK(std::to_string(c.window.scale) + "%" == scale);
+        CHECK(c.settings.saved["scale"] + "%" == scale);
+        for (int i = 0; i < scaleCount; i++) CHECK(c.checked(IDM_SCALE_FIRST + i) == (scales[i] == c.window.scale));
+    }
+    CHECK(c.window.question.empty());
+    CHECK(c.window.restarts == 0);
+    CHECK(c.lcd() == "42,");
 }
 
 TEST_CASE("scale")
