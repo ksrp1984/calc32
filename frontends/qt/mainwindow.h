@@ -7,6 +7,9 @@
 #include <QPointer>
 class QDialog; class QLabel; class QMenu;
 
+class StackLines;
+class QFrame;
+
 class MainWindow : public QMainWindow, public calc32::Window
 {
     Q_OBJECT
@@ -47,6 +50,8 @@ private:
     void placeBroom();
     void openStatistics(const calc32::Page &page);
     void fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, bool exclusive);
+    QFrame *frameAround(QLabel *number, int above);             // with room for something above the number
+    void addStack(QLabel *number);
     void addExpression(QLabel *number, const std::vector<calc32::Menu> &menu);
     void displayMenu(const std::vector<calc32::Menu> &items, const QPoint &globalPos);
     void showControl(QWidget *w, const calc32::ItemState &state);
@@ -64,5 +69,6 @@ private:
     QPointer<QDialog> m_stat;
     QPointer<QWidget> m_broom;                                  // in the menu bar
     int m_broomMargin = 0;
+    StackLines *m_stack = nullptr;              // the numbers above the one on the display, in LAYOUT_RPN
     QPointer<QLabel> m_expression;              // the line above the number, if it is shown
 };

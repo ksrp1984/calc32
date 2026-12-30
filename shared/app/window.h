@@ -36,6 +36,7 @@ struct Control {
     Role role;
     std::vector<Menu> menu;                     // context menu
     bool expression = false;                    // Display: with a small line above the number, ItemState::expression
+    bool stack = false;                         // Display: with three lines above the number, ItemState::list; never both
 };
 
 struct Page {
@@ -48,7 +49,8 @@ struct ItemState {                              // of a control or a menu item
     bool enabled = true, visible = true, checked = false;
     std::string text;
     std::string expression;                     // Display: what has been typed; if it is too long, its end must be in sight
-    std::vector<std::string> list;              // Combo, List; History: "expression\nresult", the first is small, the second large
+    std::vector<std::string> list;              // Combo, List; History: "expression\nresult", the first is small, the second large;
+                                                // Display: "T\n0", a name for the left edge and a number for the right one
     int current = -1;                           // Combo: the chosen line
 };
 using State = std::map<int, ItemState>;         // a menu item uses only enabled and checked

@@ -4,7 +4,7 @@
 
 | Directory | Contents |
 |---|---|
-| `shared/core/` | `calc_core.cpp`: button logic, `winmain.c` from ReactOS without the window. `operations.cpp`: the order of operations, as in Windows XP |
+| `shared/core/` | `calc_core.cpp`: button logic, `winmain.c` from ReactOS without the window. `operations.cpp`: the order of operations, as in Windows XP. `stack.cpp`: the same for reverse Polish notation |
 | `shared/engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
 | `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
@@ -118,6 +118,19 @@ An operand entered before a change of the number base is marked with the old one
   calculation begins. In Dec a negative number stays negative while its highest bit is 1; any other number has no sign, as when
   Hex is switched to Dec. A number that does not fit into 64 bits has none.
 
+## Reverse Polish notation
+
+`View -> Scientific RPN` is the scientific page with `Enter`, `Swap` and `Drop` in place of `=` and the parentheses, and with `%`.
+`Stack` (`shared/core/stack.h`) takes the place of `Operations`; typing, functions, memory and number bases are the same code.
+
+* Four numbers as in an HP-42S: X is the display, `core_stack()` tells the three above it. What goes down leaves a copy at the top
+  after an operator, and a 0 after `Drop`, as in Free42.
+* `200 Enter 10 %` is 20, and 200 stays: `+` gives 220.
+* An error changes nothing: CE brings the number back, C clears everything.
+* History: every operation makes an entry, and the entries of the results that it used go away. So final results stay: `2 3 + 4 5 - *`.
+* There is no expression line here. The keys `(` and `)` are `Swap` and `Drop`, `%` is the percent and not `Mod`.
+* The number stays when this mode is chosen or left; the stack and what was pending do not.
+
 ## Typing and pasting
 
 As in Windows XP, whose rules can be read in the source of its successor
@@ -171,6 +184,7 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
 * `test_stack` - reverse Polish notation: 2,000 random sequences with the whole stack as Free42 3.5.7 leaves it (`free42.txt`), and
   1,500 examples of `xp.txt` put into the other order
+* `test_rpn` - the same sequences typed on the keys of that mode, correcting, errors, number bases, the history
 * `test_app` - behaviour of the window with a fake window, clipboard and settings: every key in every mode, every button by what is
   written on it, all texts, colours and places, menus, clipboard, statistics, unit conversion, themes, scales, languages, saved
   settings, overlapping controls; a random user

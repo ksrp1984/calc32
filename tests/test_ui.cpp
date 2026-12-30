@@ -3,6 +3,7 @@
 #include "app.h"
 #include "layout.h"
 #include "mainwindow.h"
+#include "stacklines.h"
 #include "system.h"
 #include "theme.h"
 #include <QtTest>
@@ -172,8 +173,8 @@ private slots:
             void menuOpening() override {}
             void closed(calc32::Form) override {}
         } spy;
-        for (int l = 0; l < 3; l++) for (bool hex : { false, true }) {
-            if (hex && l != LAYOUT_SCIENTIFIC) continue;
+        for (int l = 0; l <= LAYOUT_RPN; l++) for (bool hex : { false, true }) {
+            if (hex && l != LAYOUT_SCIENTIFIC && l != LAYOUT_RPN) continue;
             open(l);
             for (int part : { int(calc32::IDM_HISTORY), int(calc32::IDM_EXPRESSION), int(calc32::IDM_BITS) }) app->command(part);
             if (hex) app->command(IDC_RADIO_HEX);
@@ -369,7 +370,7 @@ private slots:
     // all titles of the menu bar are in sight, and a constant goes from the submenu to the display
     void constants()
     {
-        for (int l = 0; l < 3; l++) for (bool history : { false, true }) for (const char *language : { "English", "Русский" }) {
+        for (int l = 0; l <= LAYOUT_RPN; l++) for (bool history : { false, true }) for (const char *language : { "English", "Русский" }) {
             open(l);
             if (history) triggerMenu(QStringLiteral("Журнал"));
             triggerMenu(QString::fromUtf8(language));
@@ -668,7 +669,7 @@ private slots:
     void layoutIsClean_data()
     {
         QTest::addColumn<int>("layout"); QTest::addColumn<QString>("language"); QTest::addColumn<int>("theme");
-        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages())
+        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l <= LAYOUT_RPN; l++) for (const calc32::Language &language : calc32::languages())
             QTest::newRow(qPrintable(QStringLiteral("%1-%2-%3").arg(themes()[t].key).arg(l).arg(QString::fromStdString(language.code())))) << l << QString::fromStdString(language.code()) << t;
     }
     void layoutIsClean()
@@ -762,7 +763,7 @@ private slots:
         QFETCH(QString, family);
         if (!QFontInfo(QFont(family)).family().startsWith(family)) QSKIP("font not installed");
         QStringList cut;
-        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l < 3; l++) for (const calc32::Language &language : calc32::languages()) for (int hex = 0; hex < (l ? 1 : 2); hex++) {
+        for (int t = 0; t < int(themes().size()); t++) for (int l = 0; l <= LAYOUT_RPN; l++) for (const calc32::Language &language : calc32::languages()) for (int hex = 0; hex < (l == LAYOUT_SCIENTIFIC || l == LAYOUT_RPN ? 2 : 1); hex++) {
             open(l, language.code(), t);
             app->command(calc32::IDM_BITS);
             QCoreApplication::processEvents();
@@ -851,7 +852,7 @@ private slots:
         static int *counter;
         counter = &warnings;
         const QtMessageHandler before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &m) { if (m.contains(QLatin1String("tylesheet"), Qt::CaseInsensitive)) ++*counter; });
-        for (int l = 0; l < 3; l++) {
+        for (int l = 0; l <= LAYOUT_RPN; l++) {
             QStringList first;
             for (int t = 0; t < int(themes().size()); t++) {
                 open(l, "ru", t);
@@ -1265,6 +1266,71 @@ private slots:
         for (QAction *a : w->menuBar()->findChildren<QAction *>())
             if (a->text().remove(QLatin1Char('&')).startsWith(start)) { a->trigger(); QCoreApplication::processEvents(); return; }
         QFAIL(qPrintable(start));
+    }
+
+    QWidget *stack() const
+    {
+        for (QWidget *c : w->centralWidget()->findChildren<QWidget *>()) if (dynamic_cast<StackLines *>(c)) return c;
+        return nullptr;
+    }
+    // three lines above the number, in one field with it; the names at the left edge, the numbers one above the other at the right one
+    void stackLines()
+    {
+        for (int theme : { Light, Dark, Classic }) {
+            open(LAYOUT_SCIENTIFIC, "ru", theme);
+            QVERIFY(!stack());
+            const QSize plain = w->size();
+            const QRect digit = w->control(IDC_BUTTON_7)->geometry();
+            triggerMenu(QStringLiteral("Инженерный RPN"));
+            QTRY_COMPARE(w->size(), plain + QSize(0, 55));
+            QCOMPARE(w->control(IDC_BUTTON_7)->geometry(), digit.translated(0, 55));
+            QTest::keyClicks(w, QStringLiteral("888"));
+            for (int i = 0; i < 3; i++) QTest::keyClick(w, Qt::Key_Return);
+            QCoreApplication::processEvents();
+            QWidget *lines = stack();
+            auto *number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QVERIFY(lines && lines->isVisible());
+            QCOMPARE(lines->accessibleName(), QStringLiteral("T = 888; Z = 888; Y = 888"));
+            QCOMPARE(lines->parentWidget(), number->parentWidget());
+            QVERIFY(lines->parentWidget()->rect().contains(lines->geometry() | number->geometry()));
+            QVERIFY(lines->geometry().bottom() < number->geometry().top());
+            QVERIFY(number->fontMetrics().height() <= number->contentsRect().height());
+
+            const QImage field = lines->parentWidget()->grab().toImage();
+            const QColor back(colours[theme].base);
+            const int line = lines->height() / 3;
+            auto ink = [&](QRect part) {                        // where something is drawn; the largest contrast there
+                QRect found;
+                double strong = 0;
+                for (int y = part.top(); y <= part.bottom(); y++) for (int x = part.left(); x <= part.right(); x++) {
+                    const double c = contrast(pixel(field, x, y), back);
+                    strong = qMax(strong, c);
+                    if (c > 1.5) found |= QRect(x, y, 1, 1);
+                }
+                return qMakePair(found, strong);
+            };
+            QRect last;
+            for (int i = 0; i < 3; i++) {
+                const QRect place(lines->x(), lines->y() + i * line, lines->width(), line);
+                const auto name = ink(QRect(place.topLeft(), QSize(18, line))), value = ink(place.adjusted(18, 0, 0, 0));
+                QVERIFY(!name.first.isEmpty() && name.second >= 4 && name.first.left() - place.left() < 4);
+                QVERIFY(!value.first.isEmpty() && value.second >= 4.5 && place.right() - value.first.right() < 4);
+                QVERIFY(value.first.top() > place.top() && value.first.bottom() < place.bottom());      // nothing is cut off
+                if (i) QVERIFY(qAbs(value.first.left() - last.left()) <= 1);
+                last = value.first;
+            }
+            // 64 digits fit, too, and the name is still there
+            triggerMenu(QStringLiteral("Двоичный"));
+            app->command(IDC_BUTTON_CANC);
+            app->command(IDC_BUTTON_NOT);
+            app->command(IDC_BUTTON_EQU);
+            QCoreApplication::processEvents();
+            QVERIFY(lines->accessibleName().endsWith(QString(64, QLatin1Char('1'))));
+            const QImage bits = lines->parentWidget()->grab().toImage();
+            for (int y = 0; y < line; y++) QCOMPARE(pixel(bits, lines->x() + 15, lines->geometry().bottom() - y), back);
+            triggerMenu(QStringLiteral("Обычный"));
+            QVERIFY(!stack());
+        }
     }
 
     // the window gets higher, everything below the display moves down, the number stays as large as it was
@@ -1741,6 +1807,9 @@ private slots:
                 const QString typed = QString::fromStdString(want.expression), seen = expression()->text();
                 if (seen != typed && !(typed.endsWith(seen.mid(1)) && expression()->toolTip().contains(typed))) return QStringLiteral("the expression is ") + seen;
             }
+            if (s.first == IDC_TEXT_OUTPUT && !lines.isEmpty()) {               // the stack
+                if (!stack() || stack()->accessibleName() != lines.join(QStringLiteral("; ")).replace(QLatin1Char('\n'), QStringLiteral(" = "))) return QStringLiteral("the stack");
+            }
             if (auto *b = qobject_cast<QAbstractButton *>(c)) {
                 if (b->text().replace(QLatin1String("&&"), QLatin1String("&")) != text) return name + QStringLiteral(" says ") + b->text();
                 if (b->isCheckable() && b->isChecked() != want.checked) return name + QStringLiteral(" is checked");
@@ -1763,8 +1832,8 @@ private slots:
     {
         std::mt19937 random(1);
         auto any = [&random](int n) { return int(random() % unsigned(qMax(n, 1))); };
-        for (int session = 0; session < 9; session++) {
-            open(session % 3, calc32::languages()[size_t(any(int(calc32::languages().size())))].code(), any(3));
+        for (int session = 0; session < 12; session++) {
+            open(session % 4, calc32::languages()[size_t(any(int(calc32::languages().size())))].code(), any(3));
             Recorder recorder(*w);
             delete app;
             app = new calc32::App(recorder, clipboardQt, settings, qtSystem());
@@ -1846,7 +1915,7 @@ private slots:
         const QString dir = qEnvironmentVariable("SCREENSHOTS");
         if (dir.isEmpty()) QSKIP("SCREENSHOTS is not set");
         for (int t : { Light, Dark, Classic })
-            for (int l = 0; l < 3; l++) {
+            for (int l = 0; l <= LAYOUT_RPN; l++) {
                 open(l, "ru", t);
                 if (l != LAYOUT_CONVERSION) click(QStringLiteral("1234.5"));
                 if (l == LAYOUT_SCIENTIFIC) click(QStringLiteral("inv"));

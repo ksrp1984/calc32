@@ -2,12 +2,19 @@
 #include "stack.h"
 #include <utility>
 
+/* Goes on with the value alone */
+static void forget_source(operand_t *x, value_text_t value_text)
+{
+    x->source = expr_t();
+    x->source.text = value_text(*x);
+    x->source.number = true;
+}
+
 /* "2 3 +": in the order of the keys, so it needs no parentheses */
-static void join(operand_t *x, const operand_t &y, unsigned int op, value_text_t value_text)
+static void join(operand_t *x, const operand_t &y, unsigned int op)
 {
     x->source.text = y.source.text + " " + x->source.text + " " + operator_text(op);
     x->source.number = false;
-    if (x->source.text.size() > expr_t::MAX_LENGTH) x->source.text = value_text(*x);        /* a very long chain: go on with its value */
 }
 
 static operand_t zero()
@@ -46,6 +53,16 @@ static void show(operand_t *x)
     x->base = calc.base;
 }
 
+void Stack::mark_base(const char *name)
+{
+    for (operand_t &level : levels) {
+        if (level.source.text.back() == ']') continue;
+        forget_source(&level, value_text);
+        level.source.text += name;
+        level.source.number = false;
+    }
+}
+
 void Stack::enter(const operand_t &x)
 {
     push(x);
@@ -61,9 +78,13 @@ void Stack::number_follows(const operand_t &x)
 void Stack::operation(operand_t *x, unsigned int op)
 {
     operand_t y = levels[Y];
+    if (y.source.text.size() + x->source.text.size() > expr_t::MAX_LENGTH) {        /* a very long chain */
+        forget_source(&y, value_text);
+        forget_source(x, value_text);
+    }
     run_operator(x, &y, x, op);
     if (calc.is_nan) return;
-    join(x, y, op, value_text);
+    join(x, y, op);
     pop();
     lift = true;
 }

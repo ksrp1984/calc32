@@ -29,7 +29,7 @@ void App::start()
     core_reset();
     core_set_locale(m_system.decimal.c_str(), m_system.group.c_str());
     const std::string layout = m_settings.value("layout"), grouping = m_settings.value("UseSep");
-    core_set_layout(layout.empty() ? int(LAYOUT_STANDARD) : std::min(std::max(std::atoi(layout.c_str()), 0), 2));
+    core_set_layout(layout.empty() ? int(LAYOUT_STANDARD) : std::min(std::max(std::atoi(layout.c_str()), 0), int(LAYOUT_RPN)));
     core_set_grouping(!grouping.empty() && grouping != "false" && grouping != "0");
     m_history = m_settings.value("history") == "true";
     m_expression = m_settings.value("expression") == "true";
@@ -135,7 +135,7 @@ static std::vector<std::string> historyLines()
     for (int i = 0; i < core_history_count(); i++) {
         const int base = core_history_base(i);
         const std::string name = base == IDC_RADIO_HEX ? "Hex: " : base == IDC_RADIO_OCT ? "Oct: " : base == IDC_RADIO_BIN ? "Bin: " : "";
-        lines.push_back(name + core_history_expression(i) + " =\n" + core_history_result(i));
+        lines.push_back(name + core_history_expression(i) + (core_history_rpn(i) ? "\n" : " =\n") + core_history_result(i));
     }
     return lines;
 }
@@ -162,7 +162,8 @@ State App::state() const
     }
     auto setText = [&](int id, const std::string &text) { if (has(id)) s[id].text = text; };
     setText(IDC_TEXT_OUTPUT, core_display());
-    if (m_expression) s[IDC_TEXT_OUTPUT].expression = core_expression();
+    if (m_expression && core_layout() != LAYOUT_RPN) s[IDC_TEXT_OUTPUT].expression = core_expression();
+    if (core_layout() == LAYOUT_RPN) s[IDC_TEXT_OUTPUT].list = { "T\n" + std::string(core_stack(2)), "Z\n" + std::string(core_stack(1)), "Y\n" + std::string(core_stack(0)) };
     setText(IDC_TEXT_PARENT, core_paren());
     setText(IDC_TEXT_MEMORY, core_memory());
     setText(IDC_BUTTON_DOT,  m_system.decimal);
@@ -177,10 +178,12 @@ State App::state() const
     for (const auto &m : menuRadio) s[m.idm].checked = core_checked(m.idc);
     s[IDM_VIEW_STANDARD].checked   = core_layout() == LAYOUT_STANDARD;
     s[IDM_VIEW_SCIENTIFIC].checked = core_layout() == LAYOUT_SCIENTIFIC;
+    s[IDM_VIEW_RPN].checked        = core_layout() == LAYOUT_RPN;
     s[IDM_VIEW_CONVERSION].checked = core_layout() == LAYOUT_CONVERSION;
     s[IDM_VIEW_GROUP].checked      = core_grouping();
     s[IDM_HISTORY].checked         = m_history;
     s[IDM_EXPRESSION].checked      = m_expression;
+    s[IDM_EXPRESSION].enabled      = core_layout() != LAYOUT_RPN;
     s[IDM_BITS].checked            = m_bits;
     for (int i = 0; i < int(m_themes.size()); i++) s[IDM_THEME_FIRST + i].checked = i == m_theme;
     for (int i = 0; i < constantCount; i++) s[IDM_CONSTANT_FIRST + i].enabled = core_enabled(IDC_BUTTON_PI);
@@ -229,6 +232,7 @@ void App::command(int id)
     switch (id) {
     case IDM_VIEW_STANDARD:   setLayout(LAYOUT_STANDARD);   return;
     case IDM_VIEW_SCIENTIFIC: setLayout(LAYOUT_SCIENTIFIC); return;
+    case IDM_VIEW_RPN:        setLayout(LAYOUT_RPN);        return;
     case IDM_VIEW_CONVERSION: setLayout(LAYOUT_CONVERSION); return;
     case IDM_VIEW_GROUP:      core_set_grouping(!core_grouping()); break;
     case IDM_HISTORY:         togglePart(m_history, "history"); return;
@@ -258,6 +262,7 @@ bool App::key(const KeyPress &press)
     int ch = press.ch >= 'a' && press.ch <= 'z' ? press.ch - 'a' + 'A' : press.ch;
     if (!press.letter.empty() && core_checked(IDC_RADIO_HEX)) ch = hexDigit(press.letter, *m_lang);
     if (press.ctrl && (ch == 'H' || ch == 'E' || ch == 'B')) {
+        if (ch == 'E' && core_layout() == LAYOUT_RPN) return true;
         if (!press.repeat) command(ch == 'H' ? IDM_HISTORY : ch == 'E' ? IDM_EXPRESSION : IDM_BITS);
         return true;
     }

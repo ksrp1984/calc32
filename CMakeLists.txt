@@ -110,7 +110,7 @@ configure_file(frontends/qt/themes.qrc.in themes.qrc @ONLY)
 
 add_library(calcui STATIC frontends/qt/mainwindow.cpp frontends/qt/mainwindow.h
     frontends/qt/system.cpp frontends/qt/system.h frontends/qt/theme.cpp frontends/qt/theme.h
-    frontends/qt/history.cpp frontends/qt/history.h ${CMAKE_CURRENT_BINARY_DIR}/themes.qrc)
+    frontends/qt/history.cpp frontends/qt/stacklines.cpp frontends/qt/history.h ${CMAKE_CURRENT_BINARY_DIR}/themes.qrc)
 target_include_directories(calcui PUBLIC frontends/qt)
 target_link_libraries(calcui PUBLIC calcapp Qt${QT_VERSION_MAJOR}::Widgets)
 
@@ -248,6 +248,7 @@ calc_test(test_operations calccore catch2)
 target_include_directories(test_operations PRIVATE shared/engine)
 calc_test(test_stack calccore catch2)
 target_include_directories(test_stack PRIVATE shared/engine)
+calc_test(test_rpn calccore catch2)
 calc_test(test_units calcapp catch2)
 calc_test(test_golden calcref catch2)
 calc_test(test_app calcapp catch2)

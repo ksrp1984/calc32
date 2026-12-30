@@ -13,6 +13,7 @@ struct expr_t {
     int  prec    = ATOM;                /* of the last operator in the text */
     bool number  = false;               /* a plain number, nothing was calculated yet */
     bool grouped = false;               /* the user put it in parentheses (the outer ones are not in the text) */
+    unsigned entry = 0;                 /* reverse Polish notation: the line of the history with this result; 0: there is none */
     enum { ATOM = 9, MAX_LENGTH = 1000 };
 };
 struct operand_t : calc_node_t {

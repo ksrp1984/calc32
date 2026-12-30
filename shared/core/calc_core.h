@@ -9,10 +9,10 @@
 extern "C" {
 #endif
 
-enum { LAYOUT_SCIENTIFIC = 0, LAYOUT_STANDARD = 1, LAYOUT_CONVERSION = 2 };
+enum { LAYOUT_SCIENTIFIC = 0, LAYOUT_STANDARD = 1, LAYOUT_CONVERSION = 2, LAYOUT_RPN = 3 };       /* RPN: scientific, in reverse Polish notation */
 
 void core_reset(void);                       /* full reset, as after startup */
-void core_set_layout(int layout);            /* switch the mode, as the original does */
+void core_set_layout(int layout);            /* switch the mode, as the original does; to and from RPN the number stays */
 int  core_layout(void);
 void core_set_locale(const char *decimal, const char *thousand); /* UTF-8 */
 void core_set_error_text(const char *text);
@@ -49,6 +49,10 @@ void core_paste(const char *text, int (*exists)(int idc, void *ctx), void *ctx);
  * Empty if nothing has been typed */
 const char *core_expression(void);
 
+/* LAYOUT_RPN: the numbers above the one on the display, UTF-8. 0: Y, the nearest one, then Z and T */
+enum { CORE_STACK = 3 };
+const char *core_stack(int level);
+
 /* The bits of the number on the display, as Bin shows them. Returns how many there are: 64 in Dec, the chosen size in Hex, Oct
  * and Bin, 0 if there is an error or the number does not fit into 64 bits. core_press(IDC_BIT_FIRST + n) flips bit n */
 enum { IDC_BIT_FIRST = 3000 };
@@ -66,11 +70,13 @@ void core_stat_load(int n);
 void core_stat_delete(int n);
 void core_stat_clear(void);
 
-/* History: what was calculated with "=", the newest first; the texts are UTF-8 */
+/* History: what was calculated with "=", in RPN by every operation until its result is used in another one;
+ * the newest first; the texts are UTF-8 */
 int  core_history_count(void);
 const char *core_history_expression(int n);
 const char *core_history_result(int n);
 int  core_history_base(int n);               /* IDC_RADIO_* */
+int  core_history_rpn(int n);                /* "2 3 +", without "=" */
 void core_history_load(int n);               /* puts the result on the display */
 void core_history_clear(void);
 

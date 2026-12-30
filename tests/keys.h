@@ -30,7 +30,7 @@ inline int keyId(const std::string &k)
         { "bin", IDC_RADIO_BIN }, { "deg", IDC_RADIO_DEG }, { "rad", IDC_RADIO_RAD }, { "grad", IDC_RADIO_GRAD },
         { "qword", IDC_RADIO_QWORD }, { "dword", IDC_RADIO_DWORD }, { "word", IDC_RADIO_WORD },
         { "byte", IDC_RADIO_BYTE }, { "dat", IDC_BUTTON_DAT }, { "ave", IDC_BUTTON_AVE }, { "sum", IDC_BUTTON_SUM },
-        { "s", IDC_BUTTON_S },
+        { "s", IDC_BUTTON_S }, { "enter", IDC_BUTTON_EQU }, { "swap", IDC_BUTTON_SWAP }, { "drop", IDC_BUTTON_DROP },
     };
     if (k.size() > 1 && k[0] == '@') return IDC_BIT_FIRST + std::atoi(k.c_str() + 1);       // "@12": bit 12 of the number
     const auto i = t.find(k);
