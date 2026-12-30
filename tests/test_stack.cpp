@@ -29,7 +29,7 @@ struct Desk {
         x.source.text = digits;
         x.source.number = true;
     }
-    // "2 e 3 +": e Enter, s swap, d drop, p percent
+    // "2 e 3 +": e Enter, s swap, d drop, p percent, n the other sign, x delete
     void keys(const std::string &line)
     {
         std::istringstream in(line);
@@ -38,6 +38,8 @@ struct Desk {
             else if (k == "s") stack.swap(&x);
             else if (k == "d") stack.drop(&x);
             else if (k == "p") stack.percent(&x);
+            else if (k == "n") { rpn_sign(&x.number); stack.number_changed(); }
+            else if (k == "x") { rpn_zero(&x.number); stack.number_deleted(); }
             else if (k == "+") stack.operation(&x, RPN_OPERATOR_ADD);
             else if (k == "-") stack.operation(&x, RPN_OPERATOR_SUB);
             else if (k == "*") stack.operation(&x, RPN_OPERATOR_MULT);
@@ -69,7 +71,7 @@ TEST_CASE("four numbers")
     CHECK(Desk().after("1 e 2 e 3 e 4 +") == "1 1 2 7");        // the top one stays, too
     CHECK(Desk().after("1 e 2 e 3 e 4 + + + +") == "1 1 1 11");
     CHECK(Desk().after("5 e e e * * *") == "5 5 5 625");
-    CHECK(Desk().after("1 e 2 e 3 e 4 d") == "1 1 2 3");
+    CHECK(Desk().after("1 e 2 e 3 e 4 d") == "0 1 2 3");
     CHECK(Desk().after("1 e 2 e 3 e 4 s") == "1 2 4 3");
     CHECK(Desk().after("1 e 2 s 5") == "0 2 1 5");              // after swap and drop the next number goes up
     CHECK(Desk().after("1 e 2 e 3 d 5") == "0 1 2 5");
@@ -131,6 +133,42 @@ TEST_CASE("a number from another base")
     d.keys("d");
     CHECK(text(d.x) == "18446744073709551615");                 // Hex has no sign
     CHECK(d.x.base == IDC_RADIO_HEX);
+}
+
+namespace {
+bool same(const calc_node_t &a, const std::string &b)               // Free42 has 34 digits: 1 / 3 * 3 is not quite 1 there
+{
+    calc_number_t want, difference;
+    double d;
+    std::strcpy(calc.buffer, b.c_str());
+    convert_text2number_2(&want);
+    op_sub(&difference, &a.number, &want);
+    calc_node_t node;
+    node.number = difference;
+    return toDouble(text(node), &d) && std::abs(d) < 1e-15;
+}
+}
+
+// free42.txt: random keys, then the whole stack as Free42 3.5.7 shows it, "X Y Z T"; the author's program for Linux
+TEST_CASE("the whole stack after random keys is as in Free42")
+{
+    std::ifstream f(TEST_DATA "/free42.txt", std::ios::binary);
+    REQUIRE(f);
+    int sequences = 0;
+    for (std::string in, line; std::getline(f, in) && std::getline(f, line); sequences++) {
+        const auto want = split(line, ' ');
+        REQUIRE(want.size() == 4);
+        Desk d;
+        std::istringstream keys(in);
+        for (std::string k; keys >> k;) {
+            const operand_t before = d.x;
+            d.keys(k);
+            if (calc.is_nan) { calc.is_nan = false; d.x = before; }     // Free42 only says so, and goes on
+        }
+        CAPTURE(in, line, d.all());
+        CHECK((same(d.x, want[0]) && same(d.stack[Stack::Y], want[1]) && same(d.stack[Stack::Z], want[2]) && same(d.stack[Stack::T], want[3])));
+    }
+    CHECK(sequences == 2000);
 }
 
 // The examples of tests/xp.txt up to the first "=", put into the other order, must give what they say there

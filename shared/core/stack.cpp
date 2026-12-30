@@ -10,15 +10,19 @@ static void join(operand_t *x, const operand_t &y, unsigned int op, value_text_t
     if (x->source.text.size() > expr_t::MAX_LENGTH) x->source.text = value_text(*x);        /* a very long chain: go on with its value */
 }
 
+static operand_t zero()
+{
+    operand_t x;
+    rpn_zero(&x.number);
+    x.base = IDC_RADIO_DEC;
+    x.source.text = "0";
+    x.source.number = true;
+    return x;
+}
+
 void Stack::clear()
 {
-    for (operand_t &level : levels) {
-        level = operand_t();
-        rpn_zero(&level.number);
-        level.base = IDC_RADIO_DEC;
-        level.source.text = "0";
-        level.source.number = true;
-    }
+    for (operand_t &level : levels) level = zero();
     lift = false;
 }
 
@@ -89,6 +93,7 @@ void Stack::drop(operand_t *x)
 {
     *x = levels[Y];
     pop();
+    levels[T] = zero();
     show(x);
     lift = true;
 }

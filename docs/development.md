@@ -169,6 +169,8 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
   Checks the button logic together with the original engine. Sessions where the original crashed or printed NaN
   are left out; numbers may differ by 2e-14 because of different libm versions
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
+* `test_stack` - reverse Polish notation: 2,000 random sequences with the whole stack as Free42 3.5.7 leaves it (`free42.txt`), and
+  1,500 examples of `xp.txt` put into the other order
 * `test_app` - behaviour of the window with a fake window, clipboard and settings: every key in every mode, every button by what is
   written on it, all texts, colours and places, menus, clipboard, statistics, unit conversion, themes, scales, languages, saved
   settings, overlapping controls; a random user

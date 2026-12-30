@@ -2,7 +2,7 @@
  * Reverse Polish notation, as in the calculators of HP: 2 Enter 3 + is 5.
  *
  * Four numbers, one above the other: X is the number on the display and comes from there, Y, Z and T are kept here.
- * What is pushed out at the top is lost; what goes down leaves a copy at the top.
+ * What is pushed out at the top is lost; after an operator the top one stays there, too.
  * After an error (calc.is_nan) everything is as before it, and x means nothing.
  */
 #ifndef STACK_H
@@ -19,7 +19,7 @@ public:
     void operation(operand_t *x, unsigned int op);      /* y op x; op: RPN_OPERATOR_* */
     void percent(operand_t *x);                         /* x percent of y, which stays: 200 Enter 10 % + is 220 */
     void swap(operand_t *x);
-    void drop(operand_t *x);
+    void drop(operand_t *x);                            /* a 0 comes at the top */
     void clear();
 
     /* What happened to the number on the display */
