@@ -27,25 +27,17 @@ std::string in_parentheses(const expr_t &e, bool needed)
     return e.grouped || needed ? "(" + e.text + ")" : e.text;
 }
 
-static const char *sign(unsigned int op)
-{
-    static const char *const signs[] = {        /* in the order of RPN_OPERATOR_* */
-        "", "", "", "Or", "Xor", "And", "Lsh", "Rsh", "+", "-", "*", "/", "Mod", "^", "yroot", ""
-    };
-    return signs[op];
-}
-
 static bool negative(const expr_t &e) { return e.number && e.text[0] == '-'; }
 
 /* The left operand of an operator, and its sign; an empty one is the 0 before "-3". The right one needs parentheses only if it is negative */
 static std::string left_text(const expr_t &e, unsigned int op)
 {
     const int prec = precedence(op);
-    if (e.text.empty()) return op == RPN_OPERATOR_ADD || op == RPN_OPERATOR_SUB ? sign(op) : std::string("0 ") + sign(op) + " ";
-    return in_parentheses(e, e.prec < prec || (prec == 5 && negative(e))) + " " + sign(op) + " ";
+    if (e.text.empty()) return op == RPN_OPERATOR_ADD || op == RPN_OPERATOR_SUB ? operator_text(op) : std::string("0 ") + operator_text(op) + " ";
+    return in_parentheses(e, e.prec < prec || (prec == 5 && negative(e))) + " " + operator_text(op) + " ";
 }
 
-static void join(expr_t *right, const expr_t &left, unsigned int op, const calc_node_t &value, Operations::value_text_t value_text)
+static void join(expr_t *right, const expr_t &left, unsigned int op, const calc_node_t &value, value_text_t value_text)
 {
     expr_t e;
     e.text = left_text(left, op) + in_parentheses(*right, negative(*right));
@@ -234,7 +226,7 @@ void Operations::operation(operand_t *x, unsigned int op, bool is_zero)
         pending.pop_back();
     } else if (!entered && is_zero)                         /* ( - 3: nobody has typed the 0 */
         x->source = expr_t();
-    finished = line_with(x->source) + " " + sign(op);        /* for an error */
+    finished = line_with(x->source) + " " + operator_text(op);        /* for an error */
     run(x, precedence(op));
     op_pressed = true;
     if (calc.is_nan) return;

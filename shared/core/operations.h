@@ -6,28 +6,13 @@
  */
 #ifndef OPERATIONS_H
 #define OPERATIONS_H
-#include "backend.h"            // shared/engine/ (Ratpack) or tests/reactos-engine/ (double)
-#include <string>
+#include "operand.h"
 #include <vector>
 
-/* What was calculated, as text: for the history and the expression line.
- * Every value carries the text it came from; the calculation itself does not depend on it. */
-struct expr_t {
-    std::string text;
-    int  prec    = ATOM;                /* of the last operator in the text */
-    bool number  = false;               /* a plain number, nothing was calculated yet */
-    bool grouped = false;               /* the user put it in parentheses (the outer ones are not in the text) */
-    enum { ATOM = 9, MAX_LENGTH = 1000 };
-};
 std::string in_parentheses(const expr_t &e, bool needed);
-
-struct operand_t : calc_node_t {
-    expr_t source;
-};
 
 class Operations {
 public:
-    typedef std::string (*value_text_t)(const calc_node_t &value);     /* a number as the display shows it */
     explicit Operations(value_text_t value_text) : value_text(value_text) { clear(); }
 
     /* x: the number on the display, then the result. After an error (calc.is_nan) it means nothing */
