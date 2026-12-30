@@ -4,7 +4,7 @@
 
 | Directory | Contents |
 |---|---|
-| `shared/core/` | Button logic: `winmain.c` from ReactOS without the window; the order of operations follows Windows XP |
+| `shared/core/` | `calc_core.cpp`: button logic, `winmain.c` from ReactOS without the window. `operations.cpp`: the order of operations, as in Windows XP |
 | `shared/engine/` | Calculations: the operator stack from ReactOS, numbers by Ratpack |
 | `third_party/ratpack/` | Exact arithmetic of the Windows calculator (Microsoft, MIT), unmodified |
 | `third_party/catch2/` | Test library, 3.16.1 (BSL-1.0), unmodified; not part of the program |
@@ -106,7 +106,7 @@ expression shows its symbol. `test_app` checks the values against each other, e.
 `Options -> History` or Ctrl+H, `Options -> Expression line` or Ctrl+E, `Options -> Bits of the number` or Ctrl+B; without them
 the window looks like the original. Whether they are shown is saved, nothing else is written to disk.
 
-`shared/core/calc_core.cpp` keeps the text every value came from next to the value; the calculation does not depend on it.
+`shared/core/` keeps the text every value came from next to the value; the calculation does not depend on it.
 An operand entered before a change of the number base is marked with the old one: `10[dec] + A`.
 
 * History: `=` adds an entry, the last 100 are kept until the program is closed, also while the panel is hidden.
@@ -157,6 +157,7 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 * `test_core` - known answers, comparison with libm, 100,000 random key presses for stability; after every sequence of
   four keys the number on the display must be the one that goes on
 * `test_input` - typing numbers against a model of the rules above, copying, pasting: every random text must do the same as its keys
+* `test_operations` - the order of operations alone, without a display and keys
 * `test_logic` - random calculations against an independent model of the buttons, compared after every key: parentheses,
   repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. Every entry of the history is calculated
   again from its text, and the expression line after every key. `test_engines` and `test_golden` compare engines that share the

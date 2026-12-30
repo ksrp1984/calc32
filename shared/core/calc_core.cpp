@@ -8,6 +8,7 @@
 #include "backend.h"            // shared/engine/ (Ratpack) or tests/reactos-engine/ (double)
 #include "conv_table.h"
 #include "calc_core.h"
+#include "operations.h"
 #include "tables.inc"
 #include <algorithm>
 #include <cstdio>
@@ -16,7 +17,6 @@
 #include <deque>
 #include <iterator>
 #include <string>
-#include <vector>
 
 calc_t calc;
 extern "C" { int calc_fixes = 1; }
@@ -33,21 +33,13 @@ static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int b
 static bool shows_zero(void);
 static void convert_text2number(calc_number_t *a);
 static void display_rpn_result(calc_number_t *rpn);
+static std::string number_text(const char *number);
+static std::string value_text(const calc_node_t &value);
 
-/* ---------- what was calculated, as text: for the history and the expression line ----------
- *
- * Every value carries the text it came from; the calculation itself does not depend on it.
- */
-struct expr_t {
-    std::string text;
-    int  prec    = ATOM;                /* of the last operator in the text */
-    bool number  = false;               /* a plain number, nothing was calculated yet */
-    bool grouped = false;               /* the user put it in parentheses (the outer ones are not in the text) */
-    enum { ATOM = 9, MAX_LENGTH = 1000 };
-};
-static expr_t shown;                    /* where the number on the display comes from; empty: it is a plain number */
-static std::string finished;            /* the calculation that "=" or an error has ended, for the expression line */
-static bool entered;                    /* a number follows the last operator or "("; until then the display shows an older one */
+static Operations operations(value_text);       /* operators, "=", "%" and parentheses */
+static expr_t     shown;                        /* where the number on the display comes from; empty: it is a plain number */
+
+/* ---------- the number on the display, with its text ---------- */
 
 struct log_entry_t {
     std::string   expression, result;
@@ -57,13 +49,10 @@ struct log_entry_t {
 static std::deque<log_entry_t> history; /* the newest first */
 enum { MAX_HISTORY = 100 };
 
-static std::string number_text(const char *number);
-
-/* The number was edited, or has another base or size. What "=" gave is still a result then: "(" does not multiply it */
+/* The number was edited, or has another base or size */
 static void looks_different(void)
 {
-    if (!finished.empty()) entered = false;
-    finished.clear();
+    operations.number_changed();
     shown = expr_t();
 }
 
@@ -76,41 +65,6 @@ static expr_t shown_expression(void)
     return e;
 }
 
-static std::string in_parentheses(const expr_t &e, bool needed)
-{
-    return e.grouped || needed ? "(" + e.text + ")" : e.text;
-}
-
-/* ---------- pending operations, as in the Windows XP calculator ----------
- *
- * The original decided "no new number was typed" by looking at the text buffer, so after ")", MR or
- * a lone 0 the next operator threw the pending one away: (1+2)+(3+4)+(5*6) gave 30, 10+0/7 gave 0.
- * Here the last command is remembered instead. The original code (shared/engine/rpn.cpp) is still used
- * when calc_fixes = 0. Unlike XP, standard mode has operator precedence and "x * y % =" is not squared.
- */
-struct pending_t : calc_node_t {
-    expr_t source;                      /* the text of the left operand */
-};
-static std::vector<pending_t> pending;
-static int           op_pressed;        /* the last command was a binary operator */
-static calc_number_t left_value;        /* what a percentage is taken of */
-static calc_number_t repeat_value;      /* 5 + 3 = = : the operand and the operator to repeat */
-static unsigned int  repeat_base;
-static unsigned int  repeat_op;
-static expr_t        repeat_source;
-
-static int precedence(unsigned int op)
-{
-    switch (op) {
-    case RPN_OPERATOR_OR:  case RPN_OPERATOR_XOR:  return 1;
-    case RPN_OPERATOR_AND:                         return 2;
-    case RPN_OPERATOR_ADD: case RPN_OPERATOR_SUB:  return 3;
-    case RPN_OPERATOR_POW: case RPN_OPERATOR_SQR:  return 5;
-    case RPN_OPERATOR_PARENT:                      return 0;
-    default:                                       return 4;    /* * / Mod Lsh Rsh */
-    }
-}
-
 static std::string value_text(const calc_node_t &value)
 {
     char buffer[MAX_CALC_SIZE];
@@ -119,132 +73,44 @@ static std::string value_text(const calc_node_t &value)
     return number_text(buffer);
 }
 
-static const char *sign(unsigned int op)
-{
-    static const char *const signs[] = {        /* in the order of RPN_OPERATOR_* */
-        "", "", "", "Or", "Xor", "And", "Lsh", "Rsh", "+", "-", "*", "/", "Mod", "^", "yroot", ""
-    };
-    return signs[op];
-}
-
-static bool negative(const expr_t &e) { return e.number && e.text[0] == '-'; }
-
-/* The left operand of an operator, and its sign; an empty one is the 0 before "-3". The right one needs parentheses only if it is negative */
-static std::string left_text(const expr_t &e, unsigned int op)
-{
-    const int prec = precedence(op);
-    if (e.text.empty()) return op == RPN_OPERATOR_ADD || op == RPN_OPERATOR_SUB ? sign(op) : std::string("0 ") + sign(op) + " ";
-    return in_parentheses(e, e.prec < prec || (prec == 5 && negative(e))) + " " + sign(op) + " ";
-}
-
-static void join(expr_t *right, const expr_t &left, unsigned int op, const calc_node_t &value)
-{
-    expr_t e;
-    e.text = left_text(left, op) + in_parentheses(*right, negative(*right));
-    e.prec = precedence(op);
-    if (e.text.size() > expr_t::MAX_LENGTH) {   /* a very long chain: go on with its value */
-        e.text = value_text(value);
-        e.prec = expr_t::ATOM;
-    }
-    *right = e;
-}
-
 /* The base has changed: the operands entered before are marked with the old one */
 static void mark_base(void)
 {
-    const char *const name = calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]"
-                           : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]";
-    auto mark = [name](expr_t &e) {
-        if (e.text.empty() || e.text.back() == ']') return;
-        e.text = in_parentheses(e, e.prec < expr_t::ATOM || negative(e)) + name;
-        e.prec = expr_t::ATOM;
-        e.number = e.grouped = false;
-    };
-    for (pending_t &p : pending) mark(p.source);
-    mark(repeat_source);
+    operations.mark_base(calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]" : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]");
     looks_different();
 }
 
-static void pending_clear(void)
+static operand_t current_operand(void)
 {
-    pending.clear();
-    entered = false;
-    op_pressed = 0;
-    repeat_op = 0;
-    rpn_zero(&left_value);
-}
-
-static int pending_parens(void)
-{
-    int n = 0;
-    for (const pending_t &p : pending) n += p.operation == RPN_OPERATOR_PARENT;
-    return n;
-}
-
-/* Runs the pending operations of at least this precedence, up to the nearest "(" */
-static void pending_run(pending_t *x, int min_prec)
-{
-    while (!pending.empty() && precedence(pending.back().operation) >= min_prec) {
-        pending_t left = pending.back();
-        pending.pop_back();
-        rpn_copy(&repeat_value, &x->number);
-        repeat_base = x->base;
-        repeat_op = left.operation;
-        repeat_source = x->source;
-        if (!x->source.text.empty() && x->source.text.back() == '%') {      /* 55 - 19 % = = takes away 10.45 again, not 19% */
-            repeat_source.text = value_text(*x);
-            repeat_source.number = true;
-        }
-        run_operator(x, &left, x, left.operation);
-        if (calc.is_nan) return;
-        join(&x->source, left.source, left.operation, *x);
-    }
-}
-
-static pending_t current_node(void)
-{
-    pending_t x;
+    operand_t x;
     rpn_copy(&x.number, &calc.code);
     x.base = calc.base;
     x.source = shown_expression();
     return x;
 }
 
-/* The parentheses stay as they were typed, also around a lone number and around other parentheses */
-static void group(expr_t *e)
+/* What an operation gave takes the place of the number. After an error nothing does */
+static void take_result(const operand_t &x)
 {
-    if (e->grouped) e->text = "(" + e->text + ")";
-    e->grouped = true;
-}
-
-/* All that is pending, with this number after it */
-static std::string line_with(const expr_t &number)
-{
-    std::string line;
-    for (const pending_t &p : pending) line += p.operation == RPN_OPERATOR_PARENT ? "(" : left_text(p.source, p.operation);
-    const bool first = pending.empty() || pending.back().operation == RPN_OPERATOR_PARENT;
-    return line + in_parentheses(number, !first && negative(number));
+    if (calc.is_nan) return;
+    calc.code = x.number;
+    shown = x.source;
 }
 
 /* C, or everything typed was deleted: the display shows 0, and it is not being typed, as in "0.0" */
 static bool nothing_typed(void)
 {
-    return pending.empty() && shown.text.empty() && (calc.ptr == calc.buffer || function_result) && shows_zero();
+    return operations.empty() && shown.text.empty() && (calc.ptr == calc.buffer || function_result) && shows_zero();
 }
 
 const char *core_expression(void)
 {
     static std::string line;
-    if (calc.is_nan || !finished.empty() || nothing_typed())
-        line = finished;
-    else {
-        line = line_with(entered || pending.empty() ? shown_expression() : expr_t());
-        line.erase(line.find_last_not_of(' ') + 1);         /* 5 + */
-    }
+    line = calc.is_nan || nothing_typed() ? operations.finished_line() : operations.line(shown_expression());
     return line.c_str();
 }
 
-static void add_to_history(const pending_t &x)
+static void add_to_history(const operand_t &x)
 {
     if (x.source.number) return;                            /* "5 =" */
     char buffer[MAX_CALC_SIZE];
@@ -257,124 +123,6 @@ static void add_to_history(const pending_t &x)
     entry.result = number_text(buffer);
     history.push_front(entry);
     if (history.size() > MAX_HISTORY) history.pop_back();
-}
-
-static void percent_text(expr_t *e)
-{
-    e->text = in_parentheses(*e, negative(*e)) + "%";
-    e->prec = expr_t::ATOM;
-    e->number = e->grouped = false;
-}
-
-static void pending_percent(void)
-{
-    pending_t   x = current_node();
-    calc_node_t left, hundred;
-    const unsigned int op = !pending.empty() ? pending.back().operation : (unsigned int)RPN_OPERATOR_PARENT;
-
-    hundred.base = left.base = calc.base;
-    num_from_int(&hundred.number, 100);
-    expr_t percent = x.source;
-    percent_text(&percent);
-    finished = line_with(percent);                          /* for an error */
-    if (op == RPN_OPERATOR_MULT || op == RPN_OPERATOR_DIV) {
-        /* 200 * 10 % is 20 at once. XP shows 20 too, but its "=" then gives 200 * 20 */
-        run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
-        x.source = percent;
-        pending_run(&x, precedence(op));
-        repeat_op = 0;                                      /* 200 * 10 % = stays 20 */
-    } else {
-        /* 75 + 63 % shows 47.25, "=" adds it */
-        rpn_copy(&left.number, op != RPN_OPERATOR_PARENT ? &pending.back().number : &left_value);
-        run_operator(&x, &left, &x, RPN_OPERATOR_MULT);
-        run_operator(&x, &x, &hundred, RPN_OPERATOR_DIV);
-        x.source = op != RPN_OPERATOR_PARENT ? percent : expr_t();      /* of the last result: only the number is shown */
-    }
-    rpn_copy(&calc.code, &x.number);
-    shown = x.source;
-    if (!calc.is_nan) finished.clear();
-}
-
-static void pending_equal(void)
-{
-    pending_t x = current_node();
-    if (!nothing_typed()) finished = line_with(x.source) + std::string(size_t(pending_parens()), ')') + " =";
-
-    if (pending.empty()) {
-        if (repeat_op) {
-            calc_node_t b;
-            rpn_copy(&b.number, &repeat_value);
-            b.base = repeat_base;
-            run_operator(&x, &x, &b, repeat_op);
-            expr_t e = repeat_source;
-            join(&e, x.source, repeat_op, x);
-            x.source = e;
-            finished = e.text + " =";
-        }
-    } else {
-        while (!pending.empty() && !calc.is_nan) {
-            pending_run(&x, 1);
-            if (!pending.empty()) {                         /* "=" closes the parentheses */
-                pending.pop_back();
-                repeat_op = 0;
-                group(&x.source);
-            }
-        }
-    }
-    add_to_history(x);
-    shown = expr_t();
-    rpn_copy(&calc.code, &x.number);
-    rpn_copy(&left_value, &x.number);
-    if (finished.empty()) entered = false;                  /* only "=", or 0 and "=": there is no number */
-}
-
-static void pending_operator(unsigned int op)
-{
-    pending_t x = current_node();
-
-    if (op_pressed) {                                       /* 5 + * 3: the operator is replaced */
-        x = pending.back();
-        pending.pop_back();
-    } else if (!entered && shows_zero())                    /* ( - 3: nobody has typed the 0 */
-        x.source = expr_t();
-    finished = line_with(x.source) + " " + sign(op);         /* for an error */
-    pending_run(&x, precedence(op));
-    if (calc.is_nan) return;
-    x.operation = op;
-    pending.push_back(x);
-    finished.clear();
-    entered = false;
-    shown = expr_t();
-    rpn_copy(&calc.code, &x.number);
-}
-
-static void pending_open(void)
-{
-    pending_t p;
-    /* 2 ( 3 ) is 2 * (3), but not after "=" and not if the number was deleted */
-    const bool multiply = entered && finished.empty() && calc.buffer[0];
-    if (multiply) pending_operator(RPN_OPERATOR_MULT);
-    if (calc.is_nan) return;
-    if (multiply || op_pressed) rpn_zero(&calc.code);       /* 2 - ( - 3 ) is 2 - (0 - 3), not 2 - (2 - 3) */
-    op_pressed = 0;
-    finished.clear();
-    p.operation = RPN_OPERATOR_PARENT;
-    pending.push_back(p);
-    entered = false;
-}
-
-static void pending_close(void)
-{
-    pending_t x = current_node();
-    finished = line_with(x.source) + ")";                   /* for an error */
-    pending_run(&x, 1);
-    if (calc.is_nan) return;
-    finished.clear();
-    pending.pop_back();
-    repeat_op = 0;                                          /* "=" must not repeat what was in the parentheses */
-    group(&x.source);
-    shown = x.source;
-    rpn_copy(&calc.code, &x.number);
 }
 
 /* ---------- display ---------- */
@@ -423,7 +171,7 @@ static std::string number_text(const char *number)
 
 static void update_parent_display(void)
 {
-    int n = calc_fixes ? pending_parens() : eval_parent_count();
+    int n = calc_fixes ? operations.parentheses() : eval_parent_count();
     if (n) snprintf(paren_text, sizeof(paren_text), "(=%d", n);
     else   paren_text[0] = '\0';
 }
@@ -470,7 +218,7 @@ static void edit_exponent(char key)                         /* a digit, '-' for 
 static bool can_have_exponent(void)
 {
     if (calc.sci_in || calc.is_nan || text_is_result) return false;
-    return calc.buffer != calc.ptr || (!op_pressed && finished.empty() && shows_zero());
+    return calc.buffer != calc.ptr || (!operations.number_is_old() && shows_zero());
 }
 
 /* As in XP, a mode or memory key ends the typing: the next digit begins another number */
@@ -675,7 +423,7 @@ static void run_fe(calc_number_t *c) { (void)c; calc.sci_out = !calc.sci_out; }
 
 static void run_canc(calc_number_t *c)
 {
-    pending_clear();
+    operations.clear();
     flush_postfix();
     rpn_zero(c);
     calc.sci_out = false;
@@ -683,8 +431,21 @@ static void run_canc(calc_number_t *c)
 }
 
 /* c is always &calc.code here */
-static void run_rpar(calc_number_t *c) { if (calc_fixes) pending_close(); else exec_closeparent(c); }
-static void run_lpar(calc_number_t *c) { if (calc_fixes) pending_open(); else exec_infix2postfix(c, RPN_OPERATOR_PARENT); }
+static void run_rpar(calc_number_t *c)
+{
+    if (!calc_fixes) { exec_closeparent(c); return; }
+    operand_t x = current_operand();
+    operations.close(&x);
+    take_result(x);
+}
+
+static void run_lpar(calc_number_t *c)
+{
+    if (!calc_fixes) { exec_infix2postfix(c, RPN_OPERATOR_PARENT); return; }
+    operand_t x = current_operand();
+    operations.open(&x, calc.buffer[0], shows_zero());
+    take_result(x);
+}
 
 /* ---------- statistics ---------- */
 
@@ -746,9 +507,7 @@ void core_stat_text(int n, char *dst, int size)
 /* A number from elsewhere takes the place of the one on the display, as if it had been typed */
 static void number_loaded(void)
 {
-    op_pressed = 0;
-    entered = true;
-    finished.clear();
+    operations.number_follows();
     shown = expr_t();
 }
 
@@ -979,7 +738,7 @@ void core_convert(int category, int from, int to)
     run_formula(conv_table[category].items[from].formula_from);
     run_formula(conv_table[category].items[to].formula_to);
     number_loaded();                    /* the formula does not matter */
-    if (calc.is_nan) finished = line;
+    if (calc.is_nan) operations.stop(line);
 }
 
 /* ---------- commands ---------- */
@@ -1008,12 +767,18 @@ static void run_binary(int idc)
 
     convert_text2number(&calc.code);
     if (calc_fixes) {
-        if (x == RPN_OPERATOR_PERCENT)    pending_percent();
-        else if (x == RPN_OPERATOR_EQUAL) pending_equal();
-        else                              pending_operator(x);
+        operand_t number = current_operand();
+        if (x == RPN_OPERATOR_PERCENT)
+            operations.percent(&number);
+        else if (x == RPN_OPERATOR_EQUAL) {
+            operations.equal(&number, nothing_typed());
+            add_to_history(number);
+            number.source = expr_t();                       /* the result is a plain number */
+        } else
+            operations.operation(&number, x, shows_zero());
+        take_result(number);
         cut_to_size();                                      /* FFFFF + Byte -: the first number stays as it is */
         display_rpn_result(&calc.code);
-        op_pressed = x != RPN_OPERATOR_PERCENT && x != RPN_OPERATOR_EQUAL;
         return;
     }
     if (calc.ptr == calc.buffer) {
@@ -1051,7 +816,7 @@ static void function_text(int idc, int modifiers)
     expr_t e = shown_expression();
     switch (idc) {
     case IDC_BUTTON_FE: case IDC_BUTTON_DAT: case IDC_BUTTON_MP:            /* the number stays the same */
-    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:                      /* done by pending_close */
+    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:                      /* done by operations */
         return;
     case IDC_BUTTON_MS:
         if (modifiers & MODIFIER_INV) number_loaded();                      /* exchanged with the memory */
@@ -1098,7 +863,7 @@ static void run_function(int idc)
     cb(&calc.code);
     cut_to_size();
     set_rpn_result(&calc.code);
-    if (calc.is_nan && finished.empty() && !shown.text.empty()) finished = line_with(shown);
+    if (calc.is_nan) operations.function_failed(shown);
     if (f->range & NO_CHAIN)     calc.ptr = calc.buffer;
     else                         function_result = 1;
     if (f->range & MODIFIER_INV) flag_inv = 0;
@@ -1176,7 +941,7 @@ static void core_command(int idc)
     const std::string old_line = core_expression();
 
     /* a key that does nothing leaves no trace: 5 + ) - 3 and 5 + Exp - 3 are 5 - 3; 0 has no sign */
-    if (calc_fixes && idc == IDC_BUTTON_RIGHTPAR && !pending_parens()) { end_typing(); return; }
+    if (calc_fixes && idc == IDC_BUTTON_RIGHTPAR && !operations.parentheses()) { end_typing(); return; }
     if (calc_fixes && idc == IDC_BUTTON_EXP && !can_have_exponent()) return;
     if (calc_fixes && idc == IDC_BUTTON_SIGN && (calc.ptr == calc.buffer || text_is_result) && shows_zero()) return;
     function_result = 0;
@@ -1188,16 +953,14 @@ static void core_command(int idc)
     case IDC_RADIO_DEG: case IDC_RADIO_RAD: case IDC_RADIO_GRAD:
     case IDC_RADIO_QWORD: case IDC_RADIO_DWORD: case IDC_RADIO_WORD: case IDC_RADIO_BYTE:
     case IDC_BUTTON_MC: case IDC_BUTTON_MS: case IDC_BUTTON_MP:
-    /* run_binary and pending_open need to know */
+    /* operations need to know */
     case IDC_BUTTON_LEFTPAR:
     case IDC_BUTTON_ADD: case IDC_BUTTON_SUB: case IDC_BUTTON_MULT: case IDC_BUTTON_DIV: case IDC_BUTTON_MOD:
     case IDC_BUTTON_AND: case IDC_BUTTON_OR:  case IDC_BUTTON_XOR:  case IDC_BUTTON_LSH: case IDC_BUTTON_RSH:
     case IDC_BUTTON_XeY: case IDC_BUTTON_XrY:
         break;
     default:
-        op_pressed = 0;
-        entered = true;
-        finished.clear();
+        operations.number_follows();
     }
 
     switch (idc) {
@@ -1211,7 +974,7 @@ static void core_command(int idc)
         shown = expr_t();
         display_rpn_result(&tmp);
         if (calc_fixes) { calc.buffer[0] = '\0'; update_lcd_display(); }   /* as if Back had deleted it: 0. also with F-E */
-        entered = !pending.empty();                         /* otherwise it is the same as C */
+        operations.number_deleted();
         break;
     }
     case IDC_RADIO_DEC: case IDC_RADIO_HEX: case IDC_RADIO_OCT: case IDC_RADIO_BIN:
@@ -1295,8 +1058,7 @@ static void core_command(int idc)
         break;
     }
     if (calc.is_nan && calc_fixes) {                    /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
-        if (finished.empty()) finished = old_line;
-        pending_clear();
+        operations.stop(old_line);
         update_parent_display();
     }
     /* the command left the display alone (Rad, MC, repeated =): it still shows a result */
@@ -1412,8 +1174,7 @@ void core_set_layout(int layout)
     rpn_zero(&calc.code);
     if (calc.base != IDC_RADIO_DEC) mark_base();
     shown = expr_t();
-    finished.clear();
-    if (pending.empty()) entered = false;
+    operations.mode_changed();
     calc.sci_out = false;
     calc.base = IDC_RADIO_DEC;
     calc.size = IDC_RADIO_QWORD;
@@ -1429,7 +1190,7 @@ void core_reset(void)
     char dec[8], tho[8];
 
     flush_postfix();
-    pending_clear();
+    operations.clear();
     core_stat_clear();
     core_history_clear();
     memcpy(dec, calc.sDecimal, 8);
