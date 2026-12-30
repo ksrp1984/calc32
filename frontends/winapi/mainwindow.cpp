@@ -401,6 +401,25 @@ void MainWindow::contextMenu(const std::vector<calc32::Menu> &items, POINT place
     if (id) command(id);
 }
 
+RECT MainWindow::displayPlace() const
+{
+    const Control *c = find(m_main, IDC_TEXT_OUTPUT);
+    RECT r = c ? scaled(c->rect) : RECT {};
+    MapWindowPoints(m_main.window, nullptr, reinterpret_cast<POINT *>(&r), 2);
+    return r;
+}
+
+// place: that of WM_CONTEXTMENU, -1 for the key of the keyboard
+bool MainWindow::displayMenu(LPARAM place)
+{
+    const RECT r = displayPlace();
+    POINT p = { GET_X_LPARAM(place), GET_Y_LPARAM(place) };
+    if (place == -1)             p = { (r.left + r.right) / 2, r.bottom };
+    else if (!PtInRect(&r, p)) return false;
+    contextMenu(std::vector<calc32::Menu>(find(m_main, IDC_TEXT_OUTPUT)->menu), p);
+    return true;
+}
+
 // ---------- state ----------
 
 static bool same(const ItemState &a, const ItemState &b)
@@ -791,11 +810,7 @@ LRESULT MainWindow::controlMessage(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (lcd) { const LRESULT result = DefSubclassProc(w, m, wp, lp); HideCaret(w); return result; }
         break;
     case WM_CONTEXTMENU:
-        if (lcd) {
-            const Control *c = find(m_main, id);
-            if (c) contextMenu(c->menu, { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
-            return 0;
-        }
+        if (lcd) { displayMenu(lp); return 0; }
         break;
     case WM_ERASEBKGND:
         if (button || combo) return 1;
@@ -978,7 +993,17 @@ LRESULT MainWindow::message(FormWindow &form, HWND window, UINT m, WPARAM w, LPA
         info.ptMaxTrackSize = { 32000, 32000 };
         return 0;
     }
-    case WM_LBUTTONDOWN: SetFocus(window); return 0;        // a click beside the controls gives the keys back to the calculator
+    case WM_LBUTTONDOWN: {
+        SetFocus(window);                                   // a click beside the controls gives the keys back to the calculator
+        POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        ClientToScreen(window, &p);
+        const RECT display = displayPlace();
+        if (main && m_history && PtInRect(&display, p)) m_history->select(-1);
+        return 0;
+    }
+    case WM_CONTEXTMENU:
+        if (main && displayMenu(l)) return 0;
+        break;
     case WM_DPICHANGED: {
         if (!main) return 0;
         const RECT &r = *reinterpret_cast<const RECT *>(l);     // first there, then larger: or it could be on the old monitor again
@@ -988,10 +1013,7 @@ LRESULT MainWindow::message(FormWindow &form, HWND window, UINT m, WPARAM w, LPA
     }
     case WM_CLOSE:
         if (main) {
-            RECT r;
-            GetWindowRect(window, &r);
-            IniSettings().setValue("pos", std::to_string(r.left) + " " + std::to_string(r.top));
-            if (m_events) m_events->closed(calc32::Form::Main);
+            save();
             PostQuitMessage(0);
             ShowWindow(window, SW_HIDE);
         } else {
@@ -1000,8 +1022,28 @@ LRESULT MainWindow::message(FormWindow &form, HWND window, UINT m, WPARAM w, LPA
             if (m_events) m_events->closed(calc32::Form::Statistics);
         }
         return 0;
+    case WM_ENDSESSION:                                     // Windows shuts down; there will be no WM_CLOSE
+        if (main && w) save();
+        return 0;
     }
     return DefWindowProcW(window, m, w, l);
+}
+
+void MainWindow::save()
+{
+    RECT r;
+    GetWindowRect(m_main.window, &r);
+    if (IsIconic(m_main.window)) {                          // it is nowhere now; this is where it was, without the task bar
+        WINDOWPLACEMENT place {};
+        place.length = sizeof place;
+        GetWindowPlacement(m_main.window, &place);
+        MONITORINFO monitor { sizeof monitor, {}, {}, 0 };
+        GetMonitorInfoW(MonitorFromRect(&place.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &monitor);
+        r = place.rcNormalPosition;
+        OffsetRect(&r, monitor.rcWork.left - monitor.rcMonitor.left, monitor.rcWork.top - monitor.rcMonitor.top);
+    }
+    IniSettings().setValue("pos", std::to_string(r.left) + " " + std::to_string(r.top));
+    if (m_events) m_events->closed(calc32::Form::Main);
 }
 
 void MainWindow::show()

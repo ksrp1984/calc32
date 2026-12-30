@@ -34,6 +34,7 @@ static void core_command(int idc);
 static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int base);
 static bool shows_zero(void);
 static void cut_to_size(void);
+static void end_typing(void);
 static void convert_text2number(calc_number_t *a);
 static void display_rpn_result(calc_number_t *rpn);
 static std::string number_text(const char *number);
@@ -62,11 +63,21 @@ static void looks_different(void)
     shown = expr_t();
 }
 
+/* A number in an expression. In reverse Polish notation there are only spaces between the numbers, so none within them */
+static std::string operand_text(const char *number)
+{
+    const bool groups = calc.usesep;
+    if (rpn_mode()) calc.usesep = false;
+    const std::string text = number_text(number);
+    calc.usesep = groups;
+    return text;
+}
+
 static expr_t shown_expression(void)
 {
     if (!shown.text.empty()) return shown;
     expr_t e;
-    e.text = number_text(calc.buffer);
+    e.text = operand_text(calc.buffer);
     e.number = true;
     return e;
 }
@@ -76,15 +87,13 @@ static std::string value_text(const calc_node_t &value)
     char buffer[MAX_CALC_SIZE];
     calc_number_t number = value.number;
     prepare_rpn_result(&number, buffer, sizeof(buffer), value.base);
-    return number_text(buffer);
+    return operand_text(buffer);
 }
 
 /* The base has changed: the operands entered before are marked with the old one */
 static void mark_base(void)
 {
-    const char *name = calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]" : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]";
-    operations.mark_base(name);
-    stack.mark_base(name);
+    operations.mark_base(calc.base == IDC_RADIO_HEX ? "[hex]" : calc.base == IDC_RADIO_OCT ? "[oct]" : calc.base == IDC_RADIO_BIN ? "[bin]" : "[dec]");
     looks_different();
 }
 
@@ -114,8 +123,7 @@ static bool nothing_typed(void)
 const char *core_expression(void)
 {
     static std::string line;
-    if (rpn_mode()) line = calc.is_nan ? "" : shown_expression().text;
-    else line = calc.is_nan || nothing_typed() ? operations.finished_line() : operations.line(shown_expression());
+    line = calc.is_nan || nothing_typed() ? operations.finished_line() : operations.line(shown_expression());
     return line.c_str();
 }
 
@@ -139,6 +147,7 @@ static void add_to_history(const operand_t &x, unsigned int id = 0)
 
 static operand_t x_before;                                  /* before this command; an error brings both of them back */
 static Stack     stack_before(value_text);
+static bool      x_too_large;                               /* 99e+9999: it can still be corrected, but not be used */
 
 /* At the beginning of every command, and of all that brings a number from elsewhere */
 static void remember_stack(void)
@@ -147,19 +156,31 @@ static void remember_stack(void)
     text_is_result = function_result;
     x_before = current_operand();
     convert_text2number(&x_before.number);
-    if (calc.is_nan) rpn_zero(&x_before.number);            /* 99e+9999: up to the command itself */
+    x_too_large = calc.is_nan;                              /* then the number is 0 */
     calc.is_nan = false;
     stack_before = stack;
 }
 
+/* The number on the display is about to go into the stack. False: it cannot, and the display shows the error */
+static bool x_is_right(void)
+{
+    if (rpn_mode() && x_too_large) end_typing();
+    return !calc.is_nan;
+}
+
 /* Another number is about to take the place of the one on the display, which goes up */
-static void number_comes(void) { if (rpn_mode()) stack.number_follows(x_before); }
+static bool number_comes(void)
+{
+    if (!rpn_mode()) return true;
+    if (!x_is_right()) return false;
+    stack.number_follows(x_before);
+    return true;
+}
 
 static void take_x(const operand_t &x)
 {
     take_result(x);
     if (shown.number) shown = expr_t();
-    cut_to_size();
     display_rpn_result(&calc.code);
 }
 
@@ -177,20 +198,11 @@ static void log_result(unsigned int used, unsigned int used_too = 0)
 static void stack_operation(unsigned int op)                /* RPN_OPERATOR_*, EQUAL is Enter */
 {
     operand_t x = current_operand();
-    if (op == RPN_OPERATOR_EQUAL) {
-        stack.enter(x);
-        take_x(x);
-        return;
-    }
-    const expr_t y = stack[Stack::Y].source;
-    const unsigned int used = x.source.entry;
-    if (op == RPN_OPERATOR_PERCENT) stack.percent(&x);
-    else                            stack.operation(&x, op);
+    if (op == RPN_OPERATOR_EQUAL)        stack.enter(&x);
+    else if (op == RPN_OPERATOR_PERCENT) stack.percent(&x);
+    else                                 stack.operation(&x, op);
     take_x(x);
-    if (calc.is_nan) return;
-    if (op == RPN_OPERATOR_PERCENT) shown.text = y.text + " " + shown.text;     /* 200 10 % */
-    log_result(used, y.entry);
-    if (op == RPN_OPERATOR_PERCENT) shown.text = x.source.text;                 /* the next one puts 200 before it again */
+    if (op != RPN_OPERATOR_EQUAL) log_result(stack.used_x(), stack.used_y());
 }
 
 /* C clears everything, CE only the error */
@@ -207,11 +219,9 @@ const char *core_stack(int level)
 {
     static std::string text[CORE_STACK];
     char buffer[MAX_CALC_SIZE];
-    operand_t x = stack[level];
     const bool error = calc.is_nan;
     calc.is_nan = false;
-    num_change_base(&x.number, x.base, calc.base);
-    if (calc.base != IDC_RADIO_DEC) apply_int_mask(&x.number);
+    operand_t x = stack[level];
     prepare_rpn_result_2(&x.number, buffer, sizeof(buffer), calc.base);
     text[level] = number_text(buffer);
     calc.is_nan = error;
@@ -614,7 +624,7 @@ void core_stat_load(int n)
     if (p == NULL) return;
     if (rpn_mode() && calc.is_nan) clear_error();
     remember_stack();
-    number_comes();
+    if (!number_comes()) return;
     rpn_copy(&calc.code, &p->num);
     num_change_base(&calc.code, p->base, calc.base);
     calc.is_nan = false;
@@ -636,7 +646,7 @@ void core_constant(const char *symbol, const char *value)
 {
     if (!core_enabled(IDC_BUTTON_PI) || calc.is_nan) return;
     remember_stack();
-    number_comes();
+    if (!number_comes()) return;
     if (value) {
         calc.ptr = calc.buffer + snprintf(calc.buffer, sizeof(calc.buffer), "%s", value);
         text_is_result = 0;
@@ -653,7 +663,7 @@ void core_history_load(int n)
     if (n < 0 || n >= core_history_count()) return;
     if (calc.is_nan) core_command(rpn_mode() ? IDC_BUTTON_CE : IDC_BUTTON_CANC);
     remember_stack();
-    number_comes();
+    if (!number_comes()) return;
     rpn_copy(&calc.code, &history[n].number);
     num_change_base(&calc.code, history[n].base, calc.base);
     cut_to_size();
@@ -747,6 +757,7 @@ static void type_number(const std::string &number)
     const size_t e = number.find('e'), mantissa = e == std::string::npos ? number.size() : e;
     calc.ptr = calc.buffer + mantissa;
     calc.sci_in = mantissa != number.size();
+    text_is_result = 0;                                     /* it was, before the 0 */
     update_lcd_display();
     size_t digits = 0;
     for (size_t i = number.find_first_of("123456789"); i < mantissa; i++) digits += is_digit(number[i]);
@@ -767,6 +778,7 @@ void core_paste(const char *text, int (*exists)(int, void *), void *ctx)
     };
     const std::string all = plain_text(text);
     if (all.empty()) return;
+    text_is_result = function_result;
     if (rpn_mode() && !calc.is_nan) end_typing();           /* the number on the display goes up */
     else                            core_command(IDC_BUTTON_CE);
     bool operand = true;                                    /* a number is expected: "-" is its sign */
@@ -947,8 +959,10 @@ static bool function_text(int idc, int modifiers)
             if (rpn_mode()) {                                               /* 2 3 + sqrt, 5 1/x */
                 const bool long_chain = e.text.size() > expr_t::MAX_LENGTH;
                 if (strchr("/^", n.name[modifiers][strlen(n.name[modifiers]) - 1])) shown.text += "x";
-                shown.text = (long_chain ? number_text(calc.buffer) : e.text) + " " + shown.text;
-                shown.entry = long_chain ? 0 : e.entry;
+                if (long_chain) { e = expr_t(); e.text = operand_text(calc.buffer); }
+                shown.text = e.text + " " + shown.text;
+                shown.below = e.below;
+                shown.entry = e.entry;
                 return true;
             }
             shown.text += "(" + e.text + ")";
@@ -987,8 +1001,8 @@ static void run_function(int idc)
     cb(&calc.code);
     cut_to_size();
     set_rpn_result(&calc.code);
-    if (calc.is_nan) operations.function_failed(shown);
-    if (rpn_mode() && calculated) log_result(shown.entry);
+    if (rpn_mode()) { if (calculated) log_result(shown.entry); }
+    else if (calc.is_nan) operations.function_failed(shown);
     if (f->range & NO_CHAIN)     calc.ptr = calc.buffer;
     else                         function_result = 1;
     if (f->range & MODIFIER_INV) flag_inv = 0;
@@ -1165,7 +1179,7 @@ static void core_command(int idc)
         break;
 
     case IDC_BUTTON_SWAP: case IDC_BUTTON_DROP: {
-        if (!rpn_mode() || calc.is_nan) break;
+        if (!rpn_mode() || calc.is_nan || (idc == IDC_BUTTON_SWAP && !x_is_right())) break;
         operand_t x = x_before;
         if (idc == IDC_BUTTON_SWAP) stack.swap(&x);
         else                        stack.drop(&x);
@@ -1181,9 +1195,13 @@ static void core_command(int idc)
         if (!strcmp(old_text, calc.buffer)) break;
         looks_different();
         stack.number_changed();
-        if (old_shown.text.empty()) break;
-        shown.text = rpn_mode() ? old_shown.text + " +/-" : "negate(" + old_shown.text + ")";
-        if (rpn_mode()) log_result(old_shown.entry);
+        if (old_shown.text.empty() || old_shown.text.size() > expr_t::MAX_LENGTH) break;
+        if (rpn_mode()) {
+            shown = old_shown;
+            shown.text += " +/-";
+            log_result(old_shown.entry);
+        } else
+            shown.text = "negate(" + old_shown.text + ")";
         break;
     case IDC_BUTTON_MC:
         rpn_zero(&calc.memory.number);
@@ -1195,7 +1213,7 @@ static void core_command(int idc)
         if (calc_fixes && calc.is_nan) break;           /* only C or CE clears an error */
         if (calc.is_memory || calc_fixes) {             /* an empty memory is 0, as in XP */
             calc.is_nan = false;
-            number_comes();
+            if (!number_comes()) break;
             calc.code = memory_number();
             cut_to_size();
             shown = expr_t();
@@ -1217,10 +1235,11 @@ static void core_command(int idc)
         else             run_function(idc);
         break;
     }
-    if (calc.is_nan && calc_fixes) {                    /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
+    if (calc.is_nan && rpn_mode()) {
+        if (!had_error) stack = stack_before;
+    } else if (calc.is_nan && calc_fixes) {             /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
         operations.stop(old_line);
         update_parent_display();
-        if (rpn_mode() && !had_error) stack = stack_before;
     }
     /* the command left the display alone (Rad, MC, repeated =): it still shows a result */
     if (after_function && calc.ptr == old_ptr && !strcmp(old_text, calc.buffer))

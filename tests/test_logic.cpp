@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <random>
 
 namespace {
@@ -686,4 +687,210 @@ TEST_CASE("the expression line says what = will calculate")
     CHECK(errors > 1000);
     CHECK(read > 500);
     std::printf("  = after a complete line: %d, after an incomplete one: %d, calculated again: %d, errors: %d\n", exact, begins, read, errors);
+}
+
+// ---------- reverse Polish notation ----------
+
+// Calculates "200 10 % 3 * +" from the history. The percent leaves the number that it was taken of, as in the calculators of HP
+template <class Mode> static typename Mode::Value readPostfix(const Mode &mode, const std::string &text)
+{
+    using Value = typename Mode::Value;
+    static const std::map<std::string, std::string> functions = {
+        { "sqrt", "inv x^2" }, { "cbrt", "inv x^3" }, { "sqr", "x^2" }, { "cube", "x^3" }, { "1/x", "1/x" }, { "+/-", "neg" },
+        { "ln", "ln" }, { "log", "log" }, { "sin", "sin" }, { "cos", "cos" }, { "int", "int" }, { "not", "not" } };
+    static const std::map<std::string, std::string> operators = {
+        { "+", "+" }, { "-", "-" }, { "*", "*" }, { "/", "/" }, { "^", "x^y" }, { "Mod", "mod" }, { "And", "and" }, { "Or", "or" }, { "Xor", "xor" },
+        { "Lsh", "lsh" }, { "Rsh", "inv lsh" }, { "%", "%" } };
+    std::vector<Value> stack;
+    for (const std::string &word : split(text, ' ')) {
+        const auto f = functions.find(word), op = operators.find(word);
+        if (f != functions.end()) {
+            if (stack.empty()) throw std::logic_error("nothing before " + word + " in " + text);
+            stack.back() = mode.call(f->second, stack.back());
+        } else if (op != operators.end()) {
+            if (stack.size() < 2) throw std::logic_error("no two numbers before " + word + " in " + text);
+            const Value x = stack.back(), y = stack[stack.size() - 2];
+            if (word == "%") { stack.back() = mode.apply("/", mode.apply("*", y, x), mode.read("100")); continue; }
+            stack.pop_back();
+            stack.back() = mode.apply(op->second, y, x);
+        } else
+            stack.push_back(mode.read(word));
+    }
+    if (stack.empty()) throw std::logic_error("no number in " + text);
+    return stack.back();
+}
+
+// What is seen is what is calculated: the numbers on the screen after a key follow from those before it, in every base and size.
+// The model knows only them, and whether the next number pushes them up
+class RpnSession {
+    std::mt19937 &m_random;
+    std::string   m_log;
+    std::string   m_stack[4];                   // as shown: X, Y, Z, T
+    std::string   m_memory = "0";
+    bool          m_lift = false, m_otherSizes = false;
+    int           m_base = 10, m_bits = 64;
+
+    bool chance(int n) { return m_random() % unsigned(n) == 0; }
+    std::string any(const std::vector<std::string> &list) { return list[m_random() % list.size()]; }
+    void press(const std::string &keys)
+    {
+        m_log += keys + " ";
+        for (const std::string &s : splitKeys(keys)) core_press(keyId(s));
+    }
+    static std::string x()
+    {
+        char text[1100];
+        core_copy_text(text, sizeof(text));
+        return text;
+    }
+    void look()
+    {
+        m_stack[0] = x();
+        for (int i = 0; i < 3; i++) m_stack[i + 1] = core_stack(i);
+    }
+
+    template <class Mode> bool compare(const Mode &mode, const typename Mode::Value *want)
+    {
+        look();
+        for (int i = 0; i < 4; i++) {
+            if (want[i].shownAs(m_stack[i])) continue;
+            m_log += "-> " + std::string(1, "XYZT"[i]) + " is " + m_stack[i] + ", not " + want[i].text();
+            return false;
+        }
+        for (int i = 0; i < core_history_count() && !m_otherSizes; i++) {       // the lines do not say the size
+            if (core_history_base(i) != (m_base == 10 ? int(IDC_RADIO_DEC) : m_base == 16 ? int(IDC_RADIO_HEX) : m_base == 8 ? int(IDC_RADIO_OCT) : int(IDC_RADIO_BIN))) continue;
+            const std::string text = core_history_expression(i), result = core_history_result(i);
+            try {
+                if (!readPostfix(mode, text).shownAs(result)) { m_log += "-> in the history: " + text + " = " + result; return false; }
+                s_read++;
+            } catch (const Unsure &) {
+            } catch (const std::logic_error &e) { m_log += std::string("-> ") + e.what(); return false; }
+        }
+        return true;
+    }
+
+    template <class Mode> bool step(const Mode &mode, const std::vector<std::string> &operators, const std::vector<std::string> &functions)
+    {
+        using Value = typename Mode::Value;
+        Value v[4];
+        for (int i = 0; i < 4; i++) v[i] = mode.read(m_stack[i]);
+        const Value before[4] = { v[0], v[1], v[2], v[3] }, memory = mode.read(m_memory);
+        auto push = [&](const Value &x) {
+            if (m_lift) { v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; }
+            v[0] = x;
+            m_lift = true;
+        };
+        std::string keys;
+        const bool lift = m_lift;
+        switch (m_random() % 16) {
+        case 0: case 1: case 2: case 3: {
+            const Value n = mode.number(m_random, keys, "");
+            press("inv inv");                       // the number before is finished
+            if (chance(10)) { press(keys); press("ce"); if (m_lift) { v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; } m_lift = false; }       // a wrong one, corrected
+            push(n);
+            if (chance(8) && n.v != 0) { keys += " neg"; v[0] = mode.call("neg", n); }
+            break;
+        }
+        case 4: case 5: keys = "enter"; v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; m_lift = false; break;
+        case 6: keys = "swap"; std::swap(v[0], v[1]); m_lift = true; break;
+        case 7: keys = "drop"; v[0] = v[1]; v[1] = v[2]; v[2] = v[3]; v[3] = mode.zero(); m_lift = true; break;
+        case 8: keys = any(functions); v[0] = mode.call(keys, v[0]); m_lift = true; break;
+        case 9:
+            if (chance(2)) { keys = "ms"; m_memory = m_stack[0]; m_lift = true; }
+            else           { keys = "mr"; push(memory); }
+            break;
+        case 10:
+            if (m_base == 10) { keys = "%"; v[0] = mode.apply("/", mode.apply("*", v[1], v[0]), mode.read("100")); m_lift = true; break; }
+            keys = "ce"; v[0] = mode.zero(); m_lift = false;
+            break;
+        default:
+            keys = any(operators);
+            v[0] = mode.apply(keys, v[1], v[0]);
+            v[1] = v[2]; v[2] = v[3];
+            m_lift = true;
+        }
+        press(keys);
+        if (v[0].failed) {                          // everything stays in its place, and CE brings the number back
+            if (std::string(core_display()) != "Error") { m_log += "-> no error"; return false; }
+            press("ce");
+            m_lift = lift;
+            s_errors++;
+            return compare(mode, before);
+        }
+        return compare(mode, v);
+    }
+
+public:
+    static int s_read, s_errors;
+    explicit RpnSession(std::mt19937 &random) : m_random(random) {}
+    const std::string &log() const { return m_log; }
+    bool run()
+    {
+        prepare();
+        core_set_layout(LAYOUT_RPN);
+        press("mc");
+        look();
+        for (int i = 0; i < 25; i++) {
+            try {
+                bool right = true;
+                const IntegerMode integers(m_base == 16 ? "hex" : m_base == 8 ? "oct" : "bin", m_base, "", m_bits);
+                if (m_base == 10) right = step(DecimalMode(true), { "+", "-", "*", "/", "+", "-", "*", "/", "x^y" }, { "x^2", "x^3", "neg", "ln", "log", "sin", "cos", "int", "inv x^2", "inv x^3", "1/x" });
+                else              right = step(integers, { "or", "xor", "and", "+", "-", "*", "/", "mod", "lsh", "inv lsh" }, integers.functions);
+                if (!right) return false;
+            } catch (const Unsure &) { return true; }                   // rounding decides
+        }
+        return true;
+    }
+    // Numbers of one base used in another one
+    bool runMixed()
+    {
+        static const struct { const char *key; int bits; } sizes[] = { { "qword", 64 }, { "dword", 32 }, { "word", 16 }, { "byte", 8 } };
+        size_t size = m_random() % 4;
+        m_otherSizes = chance(2);
+        prepare();
+        core_set_layout(LAYOUT_RPN);
+        press("mc");
+        look();
+        for (int i = 0; i < 30; i++) {
+            if (chance(6)) {
+                static const struct { const char *key; int base; } bases[] = { { "hex", 16 }, { "oct", 8 }, { "bin", 2 }, { "dec", 10 } };
+                const auto &b = bases[m_random() % 4];
+                if (m_otherSizes) size = m_random() % 4;
+                press(b.key);
+                if (b.base != 10) { press(sizes[size].key); m_bits = sizes[size].bits; }
+                m_base = b.base;
+                m_lift = true;
+                press("ms");                        // the memory has its own base; this one is known
+                look();
+                m_memory = m_stack[0];
+            }
+            try {
+                const IntegerMode integers("", m_base, "", m_bits);
+                const bool right = m_base == 10 ? step(DecimalMode(true), { "+", "-", "*", "/" }, { "neg", "int" })
+                                                : step(integers, { "or", "xor", "and", "+", "-", "*", "/", "mod", "lsh", "inv lsh" }, integers.functions);
+                if (!right) return false;
+            } catch (const Unsure &) { return true; }
+        }
+        return true;
+    }
+};
+int RpnSession::s_read = 0;
+int RpnSession::s_errors = 0;
+
+TEST_CASE("reverse Polish notation: what is seen is what is calculated")
+{
+    for (const bool mixed : { false, true }) {
+        std::mt19937 random(1);
+        std::vector<std::string> wrong;
+        for (int i = 0; i < 2500; i++) {
+            RpnSession session(random);
+            if (!(mixed ? session.runMixed() : session.run())) wrong.push_back(session.log());
+        }
+        std::sort(wrong.begin(), wrong.end(), [](const auto &a, const auto &b) { return a.size() < b.size(); });
+        for (size_t i = 0; i < wrong.size() && i < 8; i++) FAIL_CHECK(wrong[i]);
+        std::printf("  %s: wrong sessions: %d, read from the history: %d, errors: %d\n", mixed ? "mixed bases" : "decimal", int(wrong.size()), RpnSession::s_read, RpnSession::s_errors);
+        CHECK(RpnSession::s_read > 5000);
+        CHECK(RpnSession::s_errors > 100);
+        RpnSession::s_read = RpnSession::s_errors = 0;
+    }
 }

@@ -127,7 +127,11 @@ An operand entered before a change of the number base is marked with the old one
   after an operator, and a 0 after `Drop`, as in Free42.
 * `200 Enter 10 %` is 20, and 200 stays: `+` gives 220.
 * An error changes nothing: CE brings the number back, C clears everything.
+* What is seen is what is calculated: a number of another base or a larger size is used as the stack shows it. Until then it keeps its
+  value, so looking at the display in Hex does not cut the fractions above it.
 * History: every operation makes an entry, and the entries of the results that it used go away. So final results stay: `2 3 + 4 5 - *`.
+  An entry typed again gives the same result. That is why a percentage has its base in the text, `200 10 % 3 *`, and becomes a
+  number of its own, 20, when the base is not below it any more (`expr_t::below`); and why numbers have no groups of digits there.
 * There is no expression line here. The keys `(` and `)` are `Swap` and `Drop`, `%` is the percent and not `Mod`.
 * The number stays when this mode is chosen or left; the stack and what was pending do not.
 
@@ -173,7 +177,8 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 * `test_operations` - the order of operations alone, without a display and keys
 * `test_logic` - random calculations against an independent model of the buttons, compared after every key: parentheses,
   repeated `=`, going on with the result, functions, memory, percent, Hex / Oct / Bin. Every entry of the history is calculated
-  again from its text, and the expression line after every key. `test_engines` and `test_golden` compare engines that share the
+  again from its text, and the expression line after every key. In reverse Polish notation the numbers on the screen after every key
+  must follow from those before it, in every base and size. `test_engines` and `test_golden` compare engines that share the
   button logic and cannot see a mistake in it
 * `test_units` - the size of every unit of the conversion mode, under the name that the user reads, against its definition
 * `test_precision` - functions checked to the 30th digit against MPFR (built only if `libmpfr-dev` is installed)
@@ -184,7 +189,8 @@ One line of a table can be run by its name: `./test_core "known answers" -c "10 
 * `test_xp` - about 3,000 recorded sessions of the Windows XP `calc.exe` (`xp.txt`), see [xp-comparison.md](xp-comparison.md)
 * `test_stack` - reverse Polish notation: 2,000 random sequences with the whole stack as Free42 3.5.7 leaves it (`free42.txt`), and
   1,500 examples of `xp.txt` put into the other order
-* `test_rpn` - the same sequences typed on the keys of that mode, correcting, errors, number bases, the history
+* `test_rpn` - the same sequences typed on the keys of that mode, 1,000 more with functions, pi and the memory (`free42-functions.txt`),
+  correcting, errors, number bases, the history
 * `test_app` - behaviour of the window with a fake window, clipboard and settings: every key in every mode, every button by what is
   written on it, all texts, colours and places, menus, clipboard, statistics, unit conversion, themes, scales, languages, saved
   settings, overlapping controls; a random user

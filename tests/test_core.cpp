@@ -1433,7 +1433,7 @@ TEST_CASE("100,000 random key presses")
     prepare();
     for (int i = 0; i < 100000; i++) {
         const int r = rnd(400);
-        if (r == 0) core_set_layout(rnd(3));
+        if (r == 0) core_set_layout(rnd(4));
         else if (r == 1) core_set_grouping(rnd(2));
         else if (r == 2) core_stat_open(rnd(2));
         else if (r == 3) {
@@ -1441,8 +1441,9 @@ TEST_CASE("100,000 random key presses")
             core_convert(category, from, to);
         }
         else if (r < 14) core_press(IDC_BIT_FIRST + rnd(64));
+        else if (r < 24) core_press(rnd(2) ? IDC_BUTTON_SWAP : IDC_BUTTON_DROP);
         else if (r < 200) core_press(IDC_BUTTON_7 + rnd(14));
         else core_press(IDC_RADIO_HEX + rnd(IDC_BUTTON_XrY - IDC_RADIO_HEX + 1));
-        if (!*core_display()) FAIL("empty display after press " << i);
+        if (!*core_display() || !*core_stack(rnd(3))) FAIL("empty display after press " << i);
     }
 }

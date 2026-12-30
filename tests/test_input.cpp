@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <ctime>
 #include <cmath>
+#include <cstring>
 #include <random>
 
 static const int S = LAYOUT_STANDARD, I = LAYOUT_SCIENTIFIC;
@@ -184,6 +185,8 @@ struct Typing {
 
 TEST_CASE("typing against the model")
 {
+    const int layout = GENERATE(int(LAYOUT_SCIENTIFIC), int(LAYOUT_RPN)), rounds = layout == LAYOUT_RPN ? 1500 : 5000;
+    CAPTURE(layout);
     static const std::vector<std::string> decimal = { "0", "0", "1", "2", "3", "5", "7", "9", ".", ".", "exp", "exp", "neg", "neg", "back", "back", "back" },
         integer = { "0", "0", "1", "1", "2", "7", "8", "A", "F", "F", "back", "back" },
         others = { "+", "-", "*", "=", "int", "1/x", "x^2", "(", ")", "ms", "mr", "m+", "mc", "deg", "rad", "grad", "sum", "dat", "@0", "@5", "not", "dec", "hex", "oct",
@@ -191,8 +194,8 @@ TEST_CASE("typing against the model")
     std::mt19937 random(1);
     auto pick = [&random](const std::vector<std::string> &from) { return from[random() % from.size()]; };
     int wrong = 0, compared = 0;
-    for (int n = 0; n < 5000; n++) {
-        run(I, "");
+    for (int n = 0; n < rounds; n++) {
+        run(layout, "");
         Typing t;
         t.base = 10;
         t.clear();
@@ -200,6 +203,7 @@ TEST_CASE("typing against the model")
         for (int i = 0; i < 30; i++) {
             std::string k = random() % 8 ? pick(t.base == 10 ? decimal : integer) : random() % 6 ? pick(others) : random() % 2 ? "c" : "ce";
             if (!core_enabled(keyId(k)) || !core_visible(keyId(k))) continue;
+            if (layout == LAYOUT_RPN && (k == "(" || k == ")")) k = k == "(" ? "swap" : "drop";
             keys += " " + k;
             const std::string old = core_display();
             core_press(keyId(k));
@@ -207,7 +211,7 @@ TEST_CASE("typing against the model")
             if (shown == "Error") break;
             if (k == "c" || k == "ce")
                 t.clear();
-            else if (std::find(others.begin(), others.end(), k) != others.end()) {      // not a part of a number
+            else if (std::find(others.begin(), others.end(), k) != others.end() || k == "swap" || k == "drop") {        // not a part of a number
                 // these only end the typing
                 double a, b;
                 if (t.on && (k == "ms" || k == "m+" || k == "mc" || k == "deg" || k == "rad" || k == "grad" || k == "dat") && t.base == 10)
@@ -230,7 +234,7 @@ TEST_CASE("typing against the model")
         }
     }
     CHECK(wrong == 0);
-    CHECK(compared > 50000);
+    CHECK(compared > 10 * rounds);
 }
 
 // The next operator, "=" or "(" must work as if the useless key had not been pressed
@@ -301,6 +305,8 @@ static const struct { const char *text, *display, *line; } pasted[] = {
     // more than one can type: with all the digits
     { "12345678901234567890123456789012345678", "1.2345678901234567890123456789012e+37", "1.2345678901234567890123456789012e+37" },
     { "3.14159265358979323846264338327950288419716939937510", "3.1415926535897932384626433832795", "3.1415926535897932384626433832795" },
+    { "4@12345678901234567890123456789012345678", "1.2345678901234567890123456789012e+37", "1.2345678901234567890123456789012e+37" },
+    { "4@1e99999", "Error", "" },           { "4@1e-9999999", "0.", "" },
     // the keyboard
     { "2+3", "3.", "2 + 3" },               { "2 + 3 =", "5.", "2 + 3 =" },         { "2+3=\r\n", "5.", "2 + 3 =" },
     { "(2+3)*4,5=", "22.5", "(2 + 3) * 4.5 =" }, { "2\xC3\x97" "3=", "6.", "2 * 3 =" }, { "6\xC3\xB7" "4=", "1.5", "6 / 4 =" },
@@ -491,6 +497,44 @@ TEST_CASE("pasting is typing")
     CHECK(wrong == 0);
     CHECK(errors > 500);
     CHECK(numbers > 10000);
+}
+
+// In reverse Polish notation the number on the display goes up, as before a typed one; "=" is Enter, and the other keys are those of the page
+TEST_CASE("pasting is typing, in reverse Polish notation")
+{
+    static const struct { const char *text, *keys; } signs[] = {
+        { "+", "+" }, { "-", "-" }, { "*", "*" }, { "/", "/" }, { "=", "enter" }, { "=", "enter" }, { "(", "swap" }, { ")", "drop" }, { "%", "%" }, { "y", "x^y" },
+        { "@", "x^2" }, { "r", "1/x" }, { ";", "int" }, { "p", "pi" }, { ":m", "ms" }, { ":R", "mr" }, { ":p", "m+" }, { ":q", "c" }, { "it", "inv tan" } };
+    static const std::string before[] = { "", "5", "5 enter", "2 enter 3 +", "9 inv x^2 5", "fe 5", "7 enter 5", "1 exp 3", "9 inv x^2", "0 . 5", "0", "5 ce", "1 2 back", "7 ms", "mr", "inv", "hyp",
+        "200 enter 10 %", "3 enter 1 enter 0 /", "2 enter 0 ln" };
+    std::mt19937 random(1);
+    auto state = [] { return std::string(core_stack(2)) + "|" + core_stack(1) + "|" + core_stack(0) + "|" + core_display() + "|" + core_memory() + "|" + std::to_string(core_history_count()); };
+    int wrong = 0;
+    for (int i = 0; i < 2500; i++) {
+        std::string text, keys;
+        bool number = false;
+        for (int n = 1 + int(random() % 10); n > 0; n--) {
+            if (!number && random() % 2 && (text.empty() || !std::strchr("+-", text.back()))) {         // that would be its sign
+                const std::string digits = std::to_string(random() % 100) + (random() % 3 ? "" : "." + std::to_string(random() % 90 + 10));
+                text += digits;
+                keys += " " + digits;
+                number = true;
+                continue;
+            }
+            const auto &s = signs[random() % (sizeof(signs) / sizeof(signs[0]))];
+            text += s.text;
+            keys += std::string(" ") + s.keys;
+            number = false;
+        }
+        const std::string &first = before[random() % (sizeof(before) / sizeof(before[0]))];
+        const bool error = run(LAYOUT_RPN, first) == "Error";
+        press((error ? "ce" : "inv inv") + keys);                           // Inv twice only ends the typing
+        const std::string want = state();
+        run(LAYOUT_RPN, first);
+        core_paste(text.c_str(), [](int idc, void *) { return int(idc != IDC_BUTTON_SQRT && idc != IDC_BUTTON_LEFTPAR && idc != IDC_BUTTON_RIGHTPAR); }, nullptr);
+        if (state() != want && wrong++ < 10) FAIL_CHECK(first << " and " << text << ": " << state() << ", typed" << keys << ": " << want);
+    }
+    CHECK(wrong == 0);
 }
 
 // What was copied comes back, whatever the system, the base and the form of the number are

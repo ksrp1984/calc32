@@ -75,6 +75,9 @@ private:
     int broomMargin() const;                            // it ends where the controls end
     void broomTip(UINT message);
     void contextMenu(const std::vector<calc32::Menu> &items, POINT place);
+    RECT displayPlace() const;                          // on the screen: the number and what is drawn above it
+    bool displayMenu(LPARAM place);                     // false: not on the display
+    void save();                                        // where the window is, and what the calculator wants to keep
 
     calc32::Events *m_events = nullptr;
     int m_percent, m_dpi = 96;

@@ -51,8 +51,9 @@ private:
     void openStatistics(const calc32::Page &page);
     void fillMenu(QMenu *menu, const std::vector<calc32::Menu> &items, bool exclusive);
     QFrame *frameAround(QLabel *number, int above);             // with room for something above the number
-    void addStack(QLabel *number);
+    void addStack(QLabel *number, const std::vector<calc32::Menu> &menu);
     void addExpression(QLabel *number, const std::vector<calc32::Menu> &menu);
+    void partOfDisplay(QWidget *w, const std::vector<calc32::Menu> &menu);        // its mouse
     void displayMenu(const std::vector<calc32::Menu> &items, const QPoint &globalPos);
     void showControl(QWidget *w, const calc32::ItemState &state);
     void setDisplay(const QString &text);
