@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(calc32 VERSION 1.5.3 LANGUAGES C CXX)
+project(calc32 VERSION 1.6 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -110,7 +110,7 @@ configure_file(frontends/qt/themes.qrc.in themes.qrc @ONLY)
 
 add_library(calcui STATIC frontends/qt/mainwindow.cpp frontends/qt/mainwindow.h
     frontends/qt/system.cpp frontends/qt/system.h frontends/qt/theme.cpp frontends/qt/theme.h
-    frontends/qt/history.cpp frontends/qt/stacklines.cpp frontends/qt/history.h ${CMAKE_CURRENT_BINARY_DIR}/themes.qrc)
+    frontends/qt/history.cpp frontends/qt/history.h frontends/qt/stacklines.cpp frontends/qt/stacklines.h ${CMAKE_CURRENT_BINARY_DIR}/themes.qrc)
 target_include_directories(calcui PUBLIC frontends/qt)
 target_link_libraries(calcui PUBLIC calcapp Qt${QT_VERSION_MAJOR}::Widgets)
 
@@ -143,8 +143,8 @@ set(CPACK_STRIP_FILES ON)
 set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/fix-permissions.cmake")
 set(CPACK_PACKAGE_CONTACT "ksrp1984 <73793780+ksrp1984@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "classic Windows XP-style calculator")
-set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Standard and scientific modes, Hex/Oct/Bin, statistics and unit conversion
-with 32-digit precision. Light, dark, classic and modern themes,
+set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Standard and scientific modes, reverse Polish notation, Hex/Oct/Bin, statistics
+and unit conversion with 32-digit precision. Light, dark, classic and modern themes,
 English, French and Russian interface.")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION math)
