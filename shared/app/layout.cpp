@@ -21,6 +21,7 @@ const int DISPLAY_EXTRA = 15;
 const int HISTORY_WIDTH = 288;                                      // 32 digits, the sign and an exponent fit on one line
 const int HISTORY_GAP = 4;                                          // about as between two buttons
 const int EXPRESSION_HEIGHT = 16;
+const int STACK_HEIGHT = 55;                                        // three lines
 
 calc32::Role role(int id)
 {
@@ -44,10 +45,10 @@ calc32::Role role(int id)
     case IDC_BUTTON_SQRT: case IDC_BUTTON_PERCENT: case IDC_BUTTON_PI:
         return Role::Simple;
     case IDC_BUTTON_RX:                                             // among sin and ln it is one of them
-        return core_layout() == LAYOUT_SCIENTIFIC ? Role::Function : Role::Simple;
+        return core_layout() == LAYOUT_SCIENTIFIC || core_layout() == LAYOUT_RPN ? Role::Function : Role::Simple;
     case IDC_BUTTON_SIN: case IDC_BUTTON_COS: case IDC_BUTTON_TAN: case IDC_BUTTON_LN: case IDC_BUTTON_LOG: case IDC_BUTTON_DMS:
     case IDC_BUTTON_FE: case IDC_BUTTON_EXP: case IDC_BUTTON_XeY: case IDC_BUTTON_Xe2: case IDC_BUTTON_Xe3: case IDC_BUTTON_NF:
-    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR:
+    case IDC_BUTTON_LEFTPAR: case IDC_BUTTON_RIGHTPAR: case IDC_BUTTON_SWAP: case IDC_BUTTON_DROP:
         return Role::Function;
     default:
         return Role::Plain;
@@ -195,10 +196,28 @@ static void addHistory(Page &p, const Language &lang)
     p.width = x + w + display->rect.x;                              // the same margin as on the left
 }
 
+// The scientific page for reverse Polish notation: no parentheses, and in the place of their number is %, which that page does not have
+static Page rpnPage(const Language &lang)
+{
+    Page p = page(dialogs[LAYOUT_SCIENTIFIC], "", lang);
+    for (Control &c : p.controls) switch (c.id) {
+    case IDC_BUTTON_EQU:      c.text = "Enter"; break;
+    case IDC_BUTTON_XeY:      c.text = "y^x"; break;
+    case IDC_BUTTON_LEFTPAR:  c.id = IDC_BUTTON_SWAP; c.text = "Swap"; break;
+    case IDC_BUTTON_RIGHTPAR: c.id = IDC_BUTTON_DROP; c.text = "Drop"; break;
+    case IDC_TEXT_PARENT:     c = { IDC_BUTTON_PERCENT, Kind::Button, "%", { c.rect.x, c.rect.y, dx(21), dy(18) }, Role::Operator, {} }; break;
+    case IDC_TEXT_OUTPUT:     c.stack = true; break;
+    }
+    return p;
+}
+
 Page mainPage(int layout, const Language &lang, bool history, bool expression, bool bits)
 {
-    Page p = page(dialogs[layout], "Calc32", lang);
-    const int extra = DISPLAY_EXTRA + (expression ? EXPRESSION_HEIGHT : 0);
+    const bool rpn = layout == LAYOUT_RPN;
+    Page p = rpn ? rpnPage(lang) : page(dialogs[layout], "", lang);
+    p.title = "Calc32";
+    if (rpn) expression = false;                                    // the history has it, and the numbers should be close together
+    const int extra = DISPLAY_EXTRA + (rpn ? STACK_HEIGHT : expression ? EXPRESSION_HEIGHT : 0);
     p.height += extra;
     for (Control &c : p.controls) {
         (c.kind == Kind::Display ? c.rect.h : c.rect.y) += extra;
@@ -224,9 +243,9 @@ static Menu constantsMenu(const Language &lang)
 
 std::vector<Menu> menuBar(int layout, bool decimal, const Language &lang, const std::vector<Theme> &themes)
 {
-    const bool scientific = layout == LAYOUT_SCIENTIFIC;
+    const bool scientific = layout == LAYOUT_SCIENTIFIC || layout == LAYOUT_RPN;
     std::vector<Menu> view = { item(IDM_VIEW_STANDARD, lang("menu.standard")), item(IDM_VIEW_SCIENTIFIC, lang("menu.scientific")),
-                               item(IDM_VIEW_CONVERSION, lang("menu.conversion")), separator() };
+                               item(IDM_VIEW_RPN, lang("menu.rpn")), item(IDM_VIEW_CONVERSION, lang("menu.conversion")), separator() };
     auto add = [&view](const std::vector<Menu> &items) { view.insert(view.end(), items.begin(), items.end()); view.push_back(separator()); };
     if (scientific)
         add({ item(IDM_VIEW_HEX, lang("menu.hex"), "F5"), item(IDM_VIEW_DEC, lang("menu.dec"), "F6"),

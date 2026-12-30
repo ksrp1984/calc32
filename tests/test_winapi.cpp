@@ -471,7 +471,7 @@ TEST_CASE("the bits of the number")
 // The places are those of the page, nothing is outside of the window, every text fits into its place
 TEST_CASE("places and texts in every mode, language, theme and size")
 {
-    for (int percent : { 100, 150, 200 }) for (int layout = 0; layout < 3; layout++) for (const Language &l : languages()) {
+    for (int percent : { 100, 150, 200 }) for (int layout = 0; layout <= LAYOUT_RPN; layout++) for (const Language &l : languages()) {
         INFO("scale " << percent << ", mode " << layout << ", " << l.code());
         Calculator c(layout, { { "language", l.code() }, { "history", "true" }, { "bits", "true" }, { "expression", "true" } }, percent);
         const double scale = c.window.painter().px(1000) / 1000.0;
@@ -492,8 +492,9 @@ TEST_CASE("places and texts in every mode, language, theme and size")
             c.choose(IDM_THEME_FIRST + theme);
             INFO("theme " << ::themes()[size_t(theme)].key);
             for (const bool hex : { false, true }) {
-                if (hex && layout != LAYOUT_SCIENTIFIC) continue;
-                if (layout == LAYOUT_SCIENTIFIC) c.click(hex ? IDC_RADIO_HEX : IDC_RADIO_DEC);
+                const bool scientific = layout == LAYOUT_SCIENTIFIC || layout == LAYOUT_RPN;
+                if (hex && !scientific) continue;
+                if (scientific) c.click(hex ? IDC_RADIO_HEX : IDC_RADIO_DEC);
                 for (const Control &k : c.recorder.main.controls) {
                     HWND w = c.window.control(k.id);
                     if (k.id == IDC_STATIC || !w || !(GetWindowLongW(w, GWL_STYLE) & WS_VISIBLE)) continue;
@@ -515,12 +516,13 @@ TEST_CASE("places and texts in every mode, language, theme and size")
 
 TEST_CASE("long numbers fit")
 {
-    for (const char *theme : { "light", "modern-light" }) for (int layout = 0; layout < 3; layout++) {
+    for (const char *theme : { "light", "modern-light" }) for (int layout = 0; layout <= LAYOUT_RPN; layout++) {
         Calculator c(layout, { { "theme", theme } });
         HWND lcd = c.control(IDC_TEXT_OUTPUT);
         auto font = [&] { return HFONT(SendMessageW(lcd, WM_GETFONT, 0, 0)); };
         const HFONT large = font();
-        c.type("1/3=/10000000=");
+        if (layout == LAYOUT_RPN) for (const char *part : { "1", "3/", "10000000/" }) { c.type(part); if (*part == '1' && !part[1]) c.key(VK_RETURN); }
+        else c.type("1/3=/10000000=");
         CHECK(c.lcd().size() >= 36);
         RECT r;
         GetClientRect(lcd, &r);
@@ -530,6 +532,44 @@ TEST_CASE("long numbers fit")
         LOGFONTW f;
         GetObjectW(large, sizeof f, &f);
         CHECK((f.lfWeight > 500) == (std::string(theme) == "modern-light"));
+    }
+}
+
+// Reverse Polish notation: the three lines above the number are drawn by the window
+TEST_CASE("the stack")
+{
+    for (const char *theme : { "light", "dark" }) for (int percent : { 100, 150 }) {
+        INFO(theme << " " << percent);
+        Calculator c(LAYOUT_RPN, { { "theme", theme } }, percent);
+        const HWND window = c.window.window();
+        const Painter &painter = c.window.painter();
+        const RECT lcd = placeIn(window, c.control(IDC_TEXT_OUTPUT));
+        const Control *field = nullptr;
+        for (const Control &k : c.recorder.main.controls) if (k.kind == Kind::Display) field = &k;
+        REQUIRE((field && field->stack));
+        const int top = painter.px(field->rect.y + 3), line = painter.px(19), left = painter.px(field->rect.x + 5), right = painter.px(field->rect.x + field->rect.w - 5);
+        CHECK(lcd.top >= top + 3 * line);                       // they do not cover each other
+        CHECK(lcd.bottom < painter.px(field->rect.y + field->rect.h));
+        auto ink = [&](const Picture &page, int from, int to, int i) {      // how many points of a line are not of the background
+            int points = 0;
+            for (int y = top + i * line; y < top + (i + 1) * line; y++) for (int x = from; x < to; x++) points += page.at(x, y) != page.at(left - 2, top);
+            return points;
+        };
+        const Picture before = form(window);
+        c.type("888");
+        for (int i = 0; i < 3; i++) c.key(VK_RETURN);
+        const Picture after = form(window);
+        for (int i = 0; i < 3; i++) {
+            CHECK(ink(after, left, left + painter.px(14), i) > 5);
+            CHECK(ink(after, right - painter.px(40), right, i) > 2 * ink(before, right - painter.px(40), right, i));
+            CHECK(ink(after, right - painter.px(100), right - painter.px(40), i) == 0);
+        }
+        c.click(IDC_RADIO_BIN);                                 // 64 digits, and the names are still there
+        c.key(VK_ESCAPE);
+        c.click(IDC_BUTTON_NOT);
+        c.key(VK_RETURN);
+        CHECK(ink(form(window), left + painter.px(14), left + painter.px(17), 2) == 0);
+        CHECK(ink(form(window), left + painter.px(18), right, 2) > 100);
     }
 }
 
@@ -861,7 +901,7 @@ TEST_CASE("pictures")
 {
     const char *directory = std::getenv("SCREENSHOTS");
     if (!directory) return;
-    for (const ::Theme &theme : ::themes()) for (int layout = 0; layout < 3; layout++) {
+    for (const ::Theme &theme : ::themes()) for (int layout = 0; layout <= LAYOUT_RPN; layout++) {
         const char *all = layout == LAYOUT_SCIENTIFIC ? "true" : "false";
         const char *percent = std::getenv("SCALE");
         Calculator c(layout, { { "theme", theme.key }, { "history", all }, { "expression", all }, { "bits", all } }, percent ? std::atoi(percent) : 100);

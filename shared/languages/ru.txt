@@ -10,6 +10,7 @@ menu.paste = Вст&авить
 menu.view = В&ид
 menu.standard = &Обычный
 menu.scientific = &Инженерный
+menu.rpn = Инженерный &RPN
 menu.conversion = П&еревод величин
 menu.hex = &Шестнадцатеричный
 menu.dec = &Десятичный

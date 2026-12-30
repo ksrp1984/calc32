@@ -14,6 +14,7 @@ using calc32::Kind;
 using calc32::Part;
 
 static const int DISPLAY_FONT = 19, DISPLAY_FONT_MIN = 6, EXPRESSION = 18;      // pixels at 100%; EXPRESSION: its height with the thin line below it
+static const int STACK_LINE = 19, STACK_FONT = 15, STACK_NAME = 18;                    // LAYOUT_RPN: the lines above the number, and the width of a name
 static const UINT WM_COMMAND_LATER = WM_APP + 1, WM_CHOOSE_LATER = WM_APP + 2;  // a command can delete the control that it comes from
 
 static void deleteMenu(HMENU menu)                          // with the brushes
@@ -440,7 +441,7 @@ void MainWindow::showControl(FormWindow &form, const Control &c, const ItemState
     switch (c.kind) {
     case Kind::Display:
         if (first || now.text != before.text) setDisplay(now.text);
-        if (first || now.expression != before.expression) { const RECT r = scaled(c.rect); InvalidateRect(form.window, &r, FALSE); }
+        if (first || now.expression != before.expression || now.list != before.list) { const RECT r = scaled(c.rect); InvalidateRect(form.window, &r, FALSE); }
         break;
     case Kind::History:
         m_history->setLines(now.list);
@@ -485,6 +486,7 @@ void MainWindow::placeDisplay()
     RECT r = scaled(c->rect);
     InflateRect(&r, -m_painter.px(5), -std::max(m_painter.px(1), 1));
     if (c->expression) r.top += m_painter.px(EXPRESSION);
+    if (c->stack)      r.top += CORE_STACK * m_painter.px(STACK_LINE) + m_painter.px(2);
     std::wstring text(size_t(GetWindowTextLengthW(lcd)) + 1, L'\0');
     text.resize(size_t(GetWindowTextW(lcd, &text[0], int(text.size()))));
 
@@ -639,9 +641,29 @@ void MainWindow::paint(FormWindow &form, HDC dc)
                 m_painter.text(dc, place, expression, color(look.color), m_painter.font(12), DT_RIGHT);
                 m_painter.fill(dc, { place.left, place.bottom, place.right, place.bottom + line }, color(look.borderColor));
             }
+            if (c.stack) drawStack(dc, { r.left + m_painter.px(5), r.top + m_painter.px(3), r.right - m_painter.px(5), r.bottom });
             break;
         default: break;
         }
+    }
+}
+
+void MainWindow::drawStack(HDC dc, RECT line)
+{
+    line.bottom = line.top + m_painter.px(STACK_LINE);
+    for (const std::string &text : m_main.state[IDC_TEXT_OUTPUT].list) {
+        const size_t end = text.find('\n');
+        const std::wstring number = wide(text.substr(end + 1));
+        int size = STACK_FONT;
+        for (; size > DISPLAY_FONT_MIN; size--) {               // a long one gets smaller, as on the display
+            SelectObject(dc, m_painter.font(size));
+            SIZE extent;
+            GetTextExtentPoint32W(dc, number.c_str(), int(number.size()), &extent);
+            if (extent.cx < line.right - line.left - m_painter.px(STACK_NAME)) break;
+        }
+        m_painter.text(dc, line, wide(text.substr(0, end)), m_painter.pale(false), m_painter.font(12), DT_LEFT);
+        m_painter.text(dc, line, number, m_painter.palette("text"), m_painter.font(size), DT_RIGHT);
+        OffsetRect(&line, 0, line.bottom - line.top);
     }
 }
 

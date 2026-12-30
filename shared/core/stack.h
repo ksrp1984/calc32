@@ -26,6 +26,7 @@ public:
     void number_follows(const operand_t &x);            /* a new one comes, typed or from elsewhere; x: the one before */
     void number_changed() { lift = true; }              /* a function or the other sign */
     void number_deleted() { lift = false; }
+    void mark_base(const char *name);                   /* another base: the numbers get the name of theirs */
 
     const operand_t &operator[](int level) const { return levels[level]; }
 

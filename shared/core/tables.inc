@@ -108,6 +108,8 @@ static const key3code_t key2code[] = {
     { IDC_BUTTON_NF,       '!',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
     { IDC_BUTTON_LEFTPAR,  '(',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
     { IDC_BUTTON_RIGHTPAR, ')',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
+    { IDC_BUTTON_SWAP,     '(',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
+    { IDC_BUTTON_DROP,     ')',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
     { IDC_BUTTON_MOD,      '%',     MAKE_BITMASK5(  1,  0,  0,  1,  1,  1,  1) },
     { IDC_BUTTON_PERCENT,  '%',     MAKE_BITMASK5(  1,  0,  0,  0,  1,  0,  0) },
     /*----------------------------------------------------------------------*/

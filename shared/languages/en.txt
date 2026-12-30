@@ -8,6 +8,7 @@ menu.paste = &Paste
 menu.view = &View
 menu.standard = S&tandard
 menu.scientific = &Scientific
+menu.rpn = Scientific RP&N
 menu.conversion = &Conversion
 menu.hex = &Hex
 menu.dec = &Decimal

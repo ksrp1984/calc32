@@ -58,6 +58,7 @@ private:
     void showControl(FormWindow &form, const calc32::Control &c, const calc32::ItemState &now, const calc32::ItemState &before, bool first);
     void setDisplay(const std::string &text);
     void placeDisplay();                                // long numbers get a smaller font
+    void drawStack(HDC dc, RECT line);                  // line: the place of the first one
     std::wstring shownExpression(HDC dc);               // without its beginning, if it is too long
     void tip(HWND window, HWND control, const std::wstring &text, const RECT *place = nullptr);
     const calc32::Control *find(const FormWindow &form, int id) const;

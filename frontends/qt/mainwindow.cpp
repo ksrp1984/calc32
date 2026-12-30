@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "history.h"
+#include "stacklines.h"
 #include "theme.h"
 #include "calc_core.h"
 #include <QtWidgets>
@@ -60,11 +61,10 @@ QLabel *MainWindow::createDisplay(const calc32::Control &c, QWidget *parent)
     return l;
 }
 
-// The small line above the number: another label, and one frame around both. Its font is in theme.cpp, its colours in the themes
-void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &menu)
+// One field around the number and what is above it
+QFrame *MainWindow::frameAround(QLabel *number, int above)
 {
     const QRect field = number->geometry();
-    const int height = 18;                                      // with the thin line below it
     auto *frame = new QFrame(number->parentWidget());
     frame->setFrameStyle(number->frameStyle());
     frame->setProperty("role", number->property("role"));
@@ -72,21 +72,33 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
     frame->setBackgroundRole(QPalette::Base);
     frame->setAutoFillBackground(true);
     frame->setGeometry(field);
+    number->setParent(frame);
+    number->setFrameStyle(QFrame::NoFrame);
+    number->setAutoFillBackground(false);                       // the frame does it; at 110% this one would cover the lower edge
+    number->setGeometry(1, above + 1, field.width() - 2, field.height() - above - 2);
+    return frame;
+}
 
-    m_expression = new QLabel(frame);
+void MainWindow::addStack(QLabel *number)
+{
+    const int height = CORE_STACK * StackLines::LINE;
+    m_stack = new StackLines(frameAround(number, height + 2));
+    m_stack->setGeometry(number->margin() + 1, 3, number->width() - 2 * number->margin(), height);
+}
+
+// The small line above the number: another label. Its font is in theme.cpp, its colours in the themes
+void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &menu)
+{
+    const int height = 18;                                      // with the thin line below it
+    m_expression = new QLabel(frameAround(number, height));
     m_expression->setObjectName(QStringLiteral("expression"));
     m_expression->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_expression->setIndent(0);                                 // otherwise Qt adds one, because the thin line is a border
-    m_expression->setGeometry(number->margin() + 1, 1, field.width() - 2 * number->margin() - 2, height);
+    m_expression->setGeometry(number->margin() + 1, 1, number->width() - 2 * number->margin(), height);
     m_expression->setContextMenuPolicy(Qt::CustomContextMenu);
     m_expression->installEventFilter(this);
     connect(m_expression, &QWidget::customContextMenuRequested, this,
             [this, menu](const QPoint &pos) { displayMenu(menu, m_expression->mapToGlobal(pos)); });
-
-    number->setParent(frame);
-    number->setFrameStyle(QFrame::NoFrame);
-    number->setAutoFillBackground(false);                       // the frame does it; at 110% this one would cover the lower edge
-    number->setGeometry(1, height + 1, field.width() - 2, field.height() - height - 2);
 }
 
 // The list draws the background, not its viewport: at 110% that one gets a pixel larger and would cover the frame
@@ -180,6 +192,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
     }
     w->setGeometry(c.rect.x, c.rect.y, c.rect.w, c.rect.h);
     if (c.expression) addExpression(qobject_cast<QLabel *>(w), c.menu);
+    if (c.stack)      addStack(qobject_cast<QLabel *>(w));
     if (c.kind != Kind::Combo && c.kind != Kind::List) w->setFocusPolicy(Qt::NoFocus);
     if (c.kind != Kind::Frame) w->setObjectName(QStringLiteral("id%1").arg(id));
     if (auto *b = qobject_cast<QAbstractButton *>(w))
@@ -192,6 +205,7 @@ void MainWindow::buildForm(Form form, const calc32::Page &page)
     if (form == Form::Statistics) { openStatistics(page); return; }
 
     m_controls.clear();
+    m_stack = nullptr;
     delete m_broom;
     auto *contents = new QWidget;
     int right = 0;                                              // of the controls: the broom ends there too
@@ -322,6 +336,9 @@ void MainWindow::showControl(QWidget *w, const calc32::ItemState &state)
     if (w == control(IDC_TEXT_OUTPUT)) {
         setDisplay(fromUtf8(state.text));
         setExpression(fromUtf8(state.expression));
+        QStringList stack;
+        for (const std::string &line : state.list) stack << fromUtf8(line);
+        if (m_stack) m_stack->setLines(stack);
     } else if (auto *b = qobject_cast<QAbstractButton *>(w)) {
         b->setChecked(state.checked);
         b->setText(withoutAccessKeys(fromUtf8(state.text)));
