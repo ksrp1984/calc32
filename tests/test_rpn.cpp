@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <random>
 
 namespace {
 void start()
@@ -123,13 +124,15 @@ TEST_CASE("numbers that are not typed go up, too")
 
     start();
     core_stat_open(1);
-    press("2 dat 4 dat ave");
-    CHECK(all() == "0 2 4 3");
+    press("9 enter 2 dat 4 dat 6 dat 8 dat");                   // the data take the place of each other and do not fill the stack
+    CHECK(all() == "0 0 9 8");
+    press("ave");
+    CHECK(all() == "0 0 9 5");
     core_stat_load(0);
-    CHECK(all() == "2 4 3 2");
+    CHECK(all() == "0 9 5 2");
     press("0 /");
     core_stat_load(1);                                          // after an error, too
-    CHECK(all() == "3 2 0 4");
+    CHECK(all() == "5 2 0 4");
 }
 
 TEST_CASE("an error leaves the numbers in their places")
@@ -141,6 +144,14 @@ TEST_CASE("an error leaves the numbers in their places")
     CHECK(after("1 enter 0 ln ce exp 5") == "0 1 0 0.e+5");
     CHECK(after("1 enter 0 / c") == "0 0 0 0");
     CHECK(after("4 enter 0 / hex") == "0 0 4 0");
+    // there is no such Hex number: CE brings it back with its base, so a look at it loses nothing
+    const std::string large = "1.5511187532873822802242430164693e+66";
+    CHECK(after("7 enter 51 n! hex") == "0 0 7 Error");
+    for (const char *key : { "ce", "dec", "oct ce", "hex ce", "byte ce", "5 enter swap drop ce" }) {
+        CAPTURE(key);
+        CHECK(after(std::string("7 enter 51 n! hex ") + key) == "0 0 7 " + large);
+    }
+    CHECK(after("7 enter 51 n! hex ce 5") == "0 7 " + large + " 5");
     // 9.9e+10000 is too large; it can still be corrected, but nothing else goes on with it, as if it was a 0
     CHECK(after("3 enter 99 exp 9999 back back") == "0 0 3 99.e+99");
     for (const char *key : { "enter", "swap", "mr", "pi", "+", "x^2", "ms", "inv" }) {
@@ -169,6 +180,93 @@ TEST_CASE("an error leaves the numbers in their places")
     core_paste("5", onPage, nullptr);
     CHECK(all() == "0 7 0 5");
     CHECK(core_history_count() == 0);
+
+    // numbers from elsewhere
+    start();
+    core_stat_open(1);
+    press("51 n! dat ms drop 5 enter 7");
+    core_paste("1e10000", onPage, nullptr);
+    CHECK(all() == "0 0 5 Error");
+    press("ce");
+    CHECK(all() == "0 0 5 7");
+    press("99 exp 9999");
+    core_paste("4", onPage, nullptr);
+    press("ce");
+    CHECK(all() == "0 5 7 0");
+    press("drop hex");
+    for (int from = 0; from < 3; from++) {
+        CAPTURE(from);
+        if (from == 0)      core_history_load(0);
+        else if (from == 1) core_stat_load(0);
+        else                press("mr");
+        CHECK(all() == "0 0 5 Error");
+        press("ce");
+        CHECK(all() == "0 0 5 7");
+    }
+}
+
+// The digits and the power of ten: "0.50" was typed and .5 comes back, or 99.e+999 and 9.9e+1000
+static std::string plain(std::string number)
+{
+    const size_t e = number.find('e');
+    int power = e == std::string::npos ? 0 : std::stoi(number.substr(e + 1));
+    number.erase(std::min(e, number.size()));
+    const std::string sign = number[0] == '-' ? "-" : "";
+    number.erase(0, sign.size());
+    const size_t point = std::min(number.find('.'), number.size()), first = number.find_first_not_of("0.");
+    if (first == std::string::npos) return "0";
+    power += int(point);
+    if (point < number.size()) number.erase(point, 1);
+    const size_t zeros = number.find_first_not_of('0');
+    number.erase(0, zeros);
+    number.erase(number.find_last_not_of('0') + 1);
+    return sign + number + "e" + std::to_string(power - int(zeros));
+}
+
+// Whatever fails, CE brings everything back
+TEST_CASE("random keys: an error changes nothing")
+{
+    static const char *const keys[] = {
+        "1", "2", "3", "5", "7", "0", ".", "neg", "back", "enter", "enter", "enter", "swap", "drop", "ce", "+", "-", "*", "/", "%", "mod", "and", "or", "xor", "lsh",
+        "x^y", "x^2", "x^3", "sqrt", "1/x", "ln", "log", "sin", "n!", "int", "not", "dms", "pi", "exp", "fe", "inv", "hyp", "rad", "deg", "ms", "mr", "m+",
+        "hex", "oct", "bin", "dec", "dec", "dec", "dec", "qword", "byte", "dat", "ave", "sum", "s", "51 n!", "51 n!" };
+    std::mt19937 random(1);
+    start();
+    core_stat_open(1);
+    int errors = 0;
+    std::string log;
+    for (int i = 0; i < 5000; i++) {
+        const std::string numbers = all(), memory = core_memory();
+        const int data = calc_stat_count(), lines = core_history_count();
+        const bool hex = core_checked(IDC_RADIO_HEX), oct = core_checked(IDC_RADIO_OCT), bin = core_checked(IDC_RADIO_BIN);
+        std::string key = keys[random() % (sizeof(keys) / sizeof(*keys))];
+        switch (random() % 60) {
+        case 0: key = "[history]";    core_history_load(int(random() % 5)); break;
+        case 1: key = "[statistics]"; core_stat_load(int(random() % 5)); break;
+        case 2: key = "[1e10000]";    core_paste("1e10000", onPage, nullptr); break;
+        case 3: key = "[c]";          core_constant("c", "299792458"); break;
+        case 4: press(key = "enter 99 exp 9999"); break;
+        case 5: press(key = "enter 9 exp 9999"); break;         // these take milliseconds, so they do not stay for long
+        case 6: case 7: case 8: case 9: core_stat_clear(); press(key = "c"); break;
+        default: press(key == "51 n!" ? "enter 51 n!" : key);
+        }
+        log = (log.size() > 300 ? log.substr(150) : log) + " " + key;
+        if (std::string(core_display()) != "Error") continue;
+        errors++;
+        CAPTURE(log, numbers);
+        const size_t x = numbers.rfind(' ') + 1;
+        const std::string old = numbers.compare(x, 9, "99.e+9999") == 0 ? "0" : numbers.substr(x);      // typed, but it cannot be a number
+        REQUIRE(calc_stat_count() == data);
+        REQUIRE(core_history_count() == lines);
+        REQUIRE(core_memory() == memory);
+        press("ce");
+        const std::string now = all();
+        CAPTURE(now);
+        REQUIRE(now.compare(0, x, numbers, 0, x) == 0);
+        REQUIRE(plain(now.substr(x)) == plain(old));
+        REQUIRE((core_checked(IDC_RADIO_HEX) == hex && core_checked(IDC_RADIO_OCT) == oct && core_checked(IDC_RADIO_BIN) == bin));
+    }
+    CHECK(errors > 250);
 }
 
 TEST_CASE("an error does not touch the history")
@@ -298,6 +396,13 @@ TEST_CASE("number bases")
     CHECK(after("hex F F F F enter 2 byte /") == "0 0 0 7F");
     CHECK(after("hex F F F F enter 2 byte word /") == "0 0 0 7FFF");
     CHECK(after("5 neg enter 1 hex dec +") == "0 0 0 -4");
+    // a number that Hex does not have harms no other one
+    CHECK(after("51 n! enter 5 enter 3 hex") == "0 Error 5 3");
+    CHECK(after("51 n! enter 5 enter 3 hex +") == "0 0 Error 8");
+    CHECK(after("51 n! enter 5 enter 3 hex + +") == "0 0 Error Error");
+    CHECK(after("51 n! enter 5 enter 3 hex + + ce") == "0 0 Error 8");
+    CHECK(after("51 n! enter 5 hex drop ce ms c mr") == "0 0 0 5");
+    CHECK(after("51 n! enter 5 hex dec") == "0 0 1.5511187532873822802242430164693e+66 5");
     start();
     press("10 enter 3 hex +");
     CHECK(history() == "A 3 + = D");

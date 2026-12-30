@@ -773,8 +773,9 @@ class RpnSession {
     {
         using Value = typename Mode::Value;
         Value v[4];
-        for (int i = 0; i < 4; i++) v[i] = mode.read(m_stack[i]);
+        for (int i = 0; i < 4; i++) v[i] = m_stack[i] == "Error" ? Value::failure() : mode.read(m_stack[i]);        // no such number in this base
         const Value before[4] = { v[0], v[1], v[2], v[3] }, memory = mode.read(m_memory);
+        auto apply = [&](const std::string &op, const Value &a, const Value &b) { return a.failed || b.failed ? Value::failure() : mode.apply(op, a, b); };
         auto push = [&](const Value &x) {
             if (m_lift) { v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; }
             v[0] = x;
@@ -800,12 +801,12 @@ class RpnSession {
             else           { keys = "mr"; push(memory); }
             break;
         case 10:
-            if (m_base == 10) { keys = "%"; v[0] = mode.apply("/", mode.apply("*", v[1], v[0]), mode.read("100")); m_lift = true; break; }
+            if (m_base == 10) { keys = "%"; v[0] = apply("/", apply("*", v[1], v[0]), mode.read("100")); m_lift = true; break; }
             keys = "ce"; v[0] = mode.zero(); m_lift = false;
             break;
         default:
             keys = any(operators);
-            v[0] = mode.apply(keys, v[1], v[0]);
+            v[0] = apply(keys, v[1], v[0]);
             v[1] = v[2]; v[2] = v[3];
             m_lift = true;
         }
@@ -821,7 +822,7 @@ class RpnSession {
     }
 
 public:
-    static int s_read, s_errors;
+    static int s_read, s_errors, s_tooLarge;
     explicit RpnSession(std::mt19937 &random) : m_random(random) {}
     const std::string &log() const { return m_log; }
     bool run()
@@ -852,17 +853,30 @@ public:
         press("mc");
         look();
         for (int i = 0; i < 30; i++) {
+            if (m_base == 10 && chance(12)) {
+                press("inv inv 2 exp 70 inv inv");  // Hex does not have such a number
+                m_lift = true;
+                look();
+            }
             if (chance(6)) {
                 static const struct { const char *key; int base; } bases[] = { { "hex", 16 }, { "oct", 8 }, { "bin", 2 }, { "dec", 10 } };
                 const auto &b = bases[m_random() % 4];
-                if (m_otherSizes) size = m_random() % 4;
                 press(b.key);
-                if (b.base != 10) { press(sizes[size].key); m_bits = sizes[size].bits; }
-                m_base = b.base;
-                m_lift = true;
-                press("ms");                        // the memory has its own base; this one is known
-                look();
-                m_memory = m_stack[0];
+                if (std::string(core_display()) == "Error") {               // there is no such number; CE brings it back with its base
+                    const std::vector<std::string> before(m_stack, m_stack + 4);
+                    press("ce");
+                    look();
+                    if (before != std::vector<std::string>(m_stack, m_stack + 4)) { m_log += "-> not as before"; return false; }
+                    s_tooLarge++;
+                } else {
+                    if (m_otherSizes) size = m_random() % 4;
+                    if (b.base != 10) { press(sizes[size].key); m_bits = sizes[size].bits; }
+                    m_base = b.base;
+                    m_lift = true;
+                    press("ms");                    // the memory has its own base; this one is known
+                    look();
+                    m_memory = m_stack[0];
+                }
             }
             try {
                 const IntegerMode integers("", m_base, "", m_bits);
@@ -876,6 +890,7 @@ public:
 };
 int RpnSession::s_read = 0;
 int RpnSession::s_errors = 0;
+int RpnSession::s_tooLarge = 0;
 
 TEST_CASE("reverse Polish notation: what is seen is what is calculated")
 {
@@ -893,4 +908,6 @@ TEST_CASE("reverse Polish notation: what is seen is what is calculated")
         CHECK(RpnSession::s_errors > 100);
         RpnSession::s_read = RpnSession::s_errors = 0;
     }
+    std::printf("  too large for another base: %d\n", RpnSession::s_tooLarge);
+    CHECK(RpnSession::s_tooLarge > 50);
 }

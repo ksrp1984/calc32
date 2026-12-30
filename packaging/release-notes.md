@@ -11,6 +11,7 @@
 
 * Windows: the place of the window is remembered when it is closed minimized, and the place and the mode when Windows shuts down.
 * Windows: the right button works on the line above the number, too.
+* A typed number above 9.99e+9999, which is too large: `C` takes it away at once, `MS` and `Dat` do not use it as a 0.
 * Linux: a man page.
 
 **Installation**

@@ -145,7 +145,7 @@ static void add_to_history(const operand_t &x, unsigned int id = 0)
 
 /* ---------- reverse Polish notation ---------- */
 
-static operand_t x_before;                                  /* before this command; an error brings both of them back */
+static operand_t x_before;                                  /* before this command; after an error these are the right ones */
 static Stack     stack_before(value_text);
 static bool      x_too_large;                               /* 99e+9999: it can still be corrected, but not be used */
 
@@ -209,7 +209,9 @@ static void stack_operation(unsigned int op)                /* RPN_OPERATOR_*, E
 static void clear_error(void)
 {
     calc.is_nan = false;
+    calc.base = x_before.base;                              /* 51! has no Hex number */
     calc.code = x_before.number;
+    stack = stack_before;
     shown = x_before.source.number ? expr_t() : x_before.source;
     function_result = text_is_result = 0;
     display_rpn_result(&calc.code);
@@ -221,8 +223,8 @@ const char *core_stack(int level)
     char buffer[MAX_CALC_SIZE];
     const bool error = calc.is_nan;
     calc.is_nan = false;
-    operand_t x = stack[level];
-    prepare_rpn_result_2(&x.number, buffer, sizeof(buffer), calc.base);
+    operand_t x = (error ? stack_before : stack)[level];
+    prepare_rpn_result(&x.number, buffer, sizeof(buffer), calc.base);      /* it may say that there is no such Hex number */
     text[level] = number_text(buffer);
     calc.is_nan = error;
     return text[level].c_str();
@@ -396,12 +398,8 @@ static void prepare_rpn_result(calc_number_t *rpn, char *buffer, int size, int b
 {
     if (calc_fixes && base == IDC_RADIO_DEC && !num_is_finite(rpn))
         calc.is_nan = true;
-    if (calc.is_nan) {
-        rpn_zero(&calc.code);
-        snprintf(buffer, size, "%s", error_text);
-        return;
-    }
-    prepare_rpn_result_2(rpn, buffer, size, base);
+    if (calc.is_nan) snprintf(buffer, size, "%s", error_text);
+    else             prepare_rpn_result_2(rpn, buffer, size, base);
 }
 
 static void set_rpn_result(calc_number_t *rpn)
@@ -409,6 +407,7 @@ static void set_rpn_result(calc_number_t *rpn)
     calc.sci_in = false;
     typing = false;
     prepare_rpn_result(rpn, calc.buffer, SIZEOF(calc.buffer), calc.base);
+    if (calc.is_nan) rpn_zero(&calc.code);
     calc.ptr = calc.buffer + strlen(calc.buffer);
     update_lcd_display();
     update_parent_display();
@@ -517,6 +516,7 @@ static void run_ms(calc_number_t *c)
 static void run_mw(calc_number_t *c)
 {
     calc_number_t tmp = memory_number();
+    if (calc.is_nan) return;
     rpn_copy(&calc.memory.number, c);
     calc.memory.base = calc.base;
     if (calc.is_memory || calc_fixes)                       /* an empty memory is 0 */
@@ -625,9 +625,9 @@ void core_stat_load(int n)
     if (rpn_mode() && calc.is_nan) clear_error();
     remember_stack();
     if (!number_comes()) return;
+    calc.is_nan = false;
     rpn_copy(&calc.code, &p->num);
     num_change_base(&calc.code, p->base, calc.base);
-    calc.is_nan = false;
     cut_to_size();
     number_loaded();
     display_rpn_result(&calc.code);
@@ -778,9 +778,11 @@ void core_paste(const char *text, int (*exists)(int, void *), void *ctx)
     };
     const std::string all = plain_text(text);
     if (all.empty()) return;
-    text_is_result = function_result;
-    if (rpn_mode() && !calc.is_nan) end_typing();           /* the number on the display goes up */
-    else                            core_command(IDC_BUTTON_CE);
+    if (rpn_mode() && !calc.is_nan) {                       /* the number on the display goes up */
+        remember_stack();
+        end_typing();
+    } else
+        core_command(IDC_BUTTON_CE);
     bool operand = true;                                    /* a number is expected: "-" is its sign */
     const std::clock_t start = std::clock();
     for (const char *p = all.c_str(); *p; ) {
@@ -856,7 +858,9 @@ void core_convert(int category, int from, int to)
     run_formula(conv_table[category].items[from].formula_from);
     run_formula(conv_table[category].items[to].formula_to);
     number_loaded();                    /* the formula does not matter */
-    if (calc.is_nan) operations.stop(line);
+    if (!calc.is_nan) return;
+    operations.stop(line);
+    display_rpn_result(&calc.code);     /* it was too large before the formula */
 }
 
 /* ---------- commands ---------- */
@@ -992,13 +996,16 @@ static void run_function(int idc)
     }
     if (cb == NULL) return;
 
-    convert_text2number(&calc.code);
+    /* these do not use the number on the display, so it may be 99e+9999 */
+    const bool another = idc == IDC_BUTTON_PI || idc == IDC_BUTTON_AVE || idc == IDC_BUTTON_SUM || idc == IDC_BUTTON_S;
+    if (!another && idc != IDC_BUTTON_CANC) convert_text2number(&calc.code);
     const bool calculated = calc_fixes && function_text(idc, get_modifiers() & f->range);
     if (rpn_mode() && idc != IDC_BUTTON_CANC) {
-        if (idc == IDC_BUTTON_PI || idc == IDC_BUTTON_AVE || idc == IDC_BUTTON_SUM || idc == IDC_BUTTON_S) number_comes();
-        stack.number_changed();
+        if (another) number_comes();
+        if (idc == IDC_BUTTON_DAT) stack.number_deleted();              /* the next one takes its place, or the data would fill the stack */
+        else                       stack.number_changed();
     }
-    cb(&calc.code);
+    if (!calc.is_nan) cb(&calc.code);                                   /* 99e+9999 does not get into the memory or the statistics */
     cut_to_size();
     set_rpn_result(&calc.code);
     if (rpn_mode()) { if (calculated) log_result(shown.entry); }
@@ -1235,9 +1242,7 @@ static void core_command(int idc)
         else             run_function(idc);
         break;
     }
-    if (calc.is_nan && rpn_mode()) {
-        if (!had_error) stack = stack_before;
-    } else if (calc.is_nan && calc_fixes) {             /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
+    if (calc.is_nan && calc_fixes && !rpn_mode()) {     /* nothing goes on after an error: 5 + 0 ln, Hex, 3 = */
         operations.stop(old_line);
         update_parent_display();
     }
