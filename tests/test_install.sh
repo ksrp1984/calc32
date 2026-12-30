@@ -20,11 +20,12 @@ for u in 022 027 077; do
         size=$(od -An -j16 -N8 -tu4 --endian=big "$S/icons/hicolor/${n}x$n/apps/calc32.png" | xargs)
         [ "$size" = "$n $n" ] || fail "the icon of $n pixels has $size"
     done
+    [ -s "$S/man/man1/calc32.1" ] || fail "no manual page"
     [ -s "$S/icons/hicolor/scalable/apps/calc32.svg" ] || fail "no icon for other sizes"
     touch "$T/$u/usr/local/share/applications/other.desktop"        # not our file
     drop $u >/dev/null || fail "uninstall, umask $u"
     [ -f "$T/$u/usr/local/share/applications/other.desktop" ] || fail "removed a file that is not ours"
-    [ ! -e "$T/$u/usr/local/share/icons" ] || fail "empty directories left"
+    [ ! -e "$T/$u/usr/local/share/icons" ] && [ ! -e "$T/$u/usr/local/share/man" ] || fail "empty directories left"
     [ "$(find "$T/$u" -type f | wc -l)" = 1 ] || fail "files left"
 done
 

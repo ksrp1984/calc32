@@ -1,0 +1,3 @@
+Tests: calculate
+Depends: @, xauth, xclip, xdotool, xvfb
+Restrictions: allow-stderr

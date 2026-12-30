@@ -205,6 +205,12 @@ The package works with the same or a newer Qt than it was built with, so GitHub 
 on Debian 12, then installs, starts and removes it on Debian 12, Debian 13 and Ubuntu 24.04.
 Pushing a tag such as `v1.0` creates a draft release with the package, `calc32.exe` and the text of `packaging/release-notes.md`. The version comes from `project()` in `CMakeLists.txt`.
 
+The files in `debian/` are for Debian itself, where a package is built from the source with debhelper and with Catch2 of the system (`-DSYSTEM_CATCH2=ON`).
+GitHub builds it in Debian testing for amd64, i386 and arm64, then runs `lintian` and `debian/tests/calculate`, which types a calculation
+into the installed program. The same on any machine with Docker, for what is committed:
+
+    docker run --rm -v "$PWD:/src:ro" debian:testing sh /src/debian/check.sh
+
 ## Documentation
 
 `README.md` is the main version; update `README.ru.md` along with it. Files in `docs/` are kept in English only.

@@ -118,6 +118,20 @@ jobs:
           apt-get purge -y calc32
           ! find /usr -name '*calc32*' | grep .
 
+  # The package as Debian itself would build it, with the checks of Debian
+  debian:
+    runs-on: ${{ matrix.machine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: ubuntu-latest, image: 'debian:testing' }
+          - { machine: ubuntu-latest, image: 'i386/debian:testing' }
+          - { machine: ubuntu-24.04-arm, image: 'debian:testing' }
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm --security-opt seccomp=unconfined -v "$PWD:/src:ro" ${{ matrix.image }} sh /src/debian/check.sh
+
   # A tag like v1.0 creates a draft release with the package and calc32.exe attached.
   # If the release was already made on the website, they are added to it.
   release:

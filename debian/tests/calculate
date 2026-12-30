@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts the installed program, types a calculation and copies the result
+set -e
+[ -n "$DISPLAY" ] || exec xvfb-run -a "$0"
+export HOME="${AUTOPKGTEST_TMP:-$(mktemp -d)}" QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8
+unset XDG_CONFIG_HOME
+
+calc32 &
+program=$!
+trap 'kill $program' EXIT
+window=$(timeout 60 xdotool search --sync --onlyvisible --name '^Calc32$' | head -n 1)
+xdotool windowfocus --sync "$window"
+sleep 1
+xdotool type --delay 100 '1/3*3='
+xdotool key ctrl+c
+sleep 1
+result=$(timeout 10 xclip -o -selection clipboard)
+echo "1 / 3 * 3 = $result"
+[ "$result" = 1 ]
