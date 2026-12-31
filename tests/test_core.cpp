@@ -803,30 +803,47 @@ TEST_CASE("the bits are the number on the display")
     CHECK(none > 2000);
 }
 
-// The calculator is the same whether the panel is looked at or not
-TEST_CASE("looking at the bits changes nothing")
+// What a window can show
+static std::string everything()
+{
+    std::string all = std::string(core_display()) + "|" + core_expression() + "|" + core_paren() + "|" + core_memory() + "|" + bits();
+    for (int i = 0; i < CORE_STACK; i++) all += std::string("|") + core_stack(i);
+    for (int i = 0; i < core_history_count(); i++) all += std::string("|") + core_history_expression(i) + " = " + core_history_result(i);
+    for (int i = 0; i < calc_stat_count(); i++) {
+        char text[300];
+        core_stat_text(i, text, sizeof(text));
+        all += std::string("|") + text;
+    }
+    for (int id = IDC_RADIO_HEX; id <= IDC_BUTTON_XrY; id++) all += char('0' + (core_enabled(id) ? 1 : 0) + (core_visible(id) ? 2 : 0) + (core_checked(id) ? 4 : 0));
+    return all;
+}
+
+// A window reads all of it after every key. The calculator is the same without that
+TEST_CASE("looking changes nothing")
 {
     static const char *const keys[] = {
-        "0", "1", "2", "3", "7", "9", ".", "A", "exp", "neg", "back", "ce", "+", "-", "*", "/", "mod", "and", "lsh", "x^y", "=", "=", "(", ")",
-        "sqrt", "x^2", "inv", "log", "sin", "1/x", "n!", "int", "not", "%", "pi", "ms", "mr", "m+", "hex", "dec", "oct", "byte", "word", "fe", "@0", "@5" };
+        "0", "1", "2", "3", "7", "9", ".", "A", "exp", "neg", "back", "ce", "+", "-", "*", "/", "mod", "and", "lsh", "x^y", "=", "=", "=", "(", ")",
+        "sqrt", "x^2", "inv", "log", "sin", "1/x", "n!", "int", "not", "%", "pi", "ms", "mr", "m+", "hex", "hex", "dec", "dec", "oct", "byte", "word", "fe",
+        "@0", "@5", "dat", "ave", "swap", "drop", "51 n!", "51 n!", "99 exp 9999" };
     std::mt19937 random(1);
     int wrong = 0;
-    for (int i = 0; i < 1000; i++) {
+    for (int i = 0; i < 800; i++) {
+        const int layouts[] = { S, I, LAYOUT_CONVERSION, LAYOUT_RPN, LAYOUT_RPN }, layout = layouts[random() % 5];
         std::vector<std::string> session, seen[2];
         for (int n = 4 + int(random() % 16); n > 0; n--) session.push_back(keys[random() % (sizeof(keys) / sizeof(keys[0]))]);
         for (const bool look : { false, true }) {
-            run(I, "");
+            run(layout, "");
             for (const std::string &k : session) {
-                if (look) { bits(); bits(); }
                 press(k);
-                if (look) bits();
-                seen[look].push_back(std::string(core_display()) + "|" + core_expression() + "|" + core_paren() + "|" + core_memory());
+                if (look) { everything(); everything(); }
+                seen[look].push_back(core_display());
             }
+            seen[look].push_back(everything());
         }
         if (seen[0] == seen[1] || wrong++ >= 5) continue;
         std::string typed;
         for (const std::string &k : session) typed += k + " ";
-        FAIL_CHECK(typed);
+        FAIL_CHECK("mode " << layout << ": " << typed);
     }
     CHECK(wrong == 0);
 }
@@ -845,6 +862,7 @@ static const struct { const char *keys, *expected; } errors[] = {
     { "1 / 0 = back", "Error" },          { "1 / 0 = pi", "Error" },            { "1 / 0 = x^2", "Error" },
     { "53 n! hex", "Error" },             { "53 n! + = 5 hex =", "Error" },     // too large for 64 bits
     { "1 / 0 = hex", "0" },               { "1 / 0 = hex 7", "7" },             { "hex 5 / 0 = byte 7", "7" },
+    { "9 exp 9999 * 10 =", "Error" },     { "9 exp 9999 * 10 = hex", "0" },     { "9 exp 9999 x^2 hex dec", "0." },
     { "1 / 0 = rad", "Error" },           { "1 / 0 = rad 5", "Error" },         { "1 / 0 = rad + 3 =", "Error" },
     { "1 / 0 = deg =", "Error" },         { "1 / 0 = grad sqrt", "Error" },     { "0 ln rad ms c mr", "0." },
     { "1 / 0 = 5 dec 7", "Error" },       { "hex 5 / 0 = hex 7", "Error" },     // the same base again changes nothing
@@ -895,6 +913,63 @@ TEST_CASE("after an error: paste, mode, statistics, history")
     }
     run(I, "1 / 0 = rad + 3 =");
     CHECK(core_history_count() == 0);           // there was an entry "Error + 3 = 3"
+}
+
+static std::string number()                                 // on the display, without the point at the end
+{
+    char text[1100];
+    core_copy_text(text, sizeof(text));
+    return text;
+}
+
+// 9.9e+10000 cannot be calculated with, but it can be typed, and then corrected. No key may go on as if it was another number
+TEST_CASE("a typed number that is too large")
+{
+    std::vector<int> keys = { IDC_BUTTON_SWAP, IDC_BUTTON_DROP };
+    for (int key = IDC_RADIO_HEX; key <= IDC_BUTTON_XrY; key++) keys.push_back(key);
+    for (const int layout : { S, I, int(LAYOUT_CONVERSION), int(LAYOUT_RPN) }) for (const int key : keys) {
+        run(layout, "7 ms 2 dat 99 exp 9999");
+        core_press(key);
+        CAPTURE(layout, key, core_display());
+        REQUIRE(calc_stat_count() == 1);
+        press("c");
+        REQUIRE(number() == "0");
+        REQUIRE(std::string(core_expression()) == "");
+        press("dec mr");
+        REQUIRE(number() == (key == IDC_BUTTON_MC ? "0" : "7"));
+    }
+    CHECK(run(I, "99 exp 9999 back back") == "99.e+99");
+    CHECK(run(I, "5 ms 2 + 99 exp 9999 mr =") == "7.");     // these take its place
+    CHECK(run(I, "2 + 99 exp 9999 pi =") == run(I, "2 + pi ="));
+    CHECK(run(I, "5 dat 2 + 99 exp 9999 ave =") == "7.");
+    run(LAYOUT_CONVERSION, "99 exp 9999");
+    core_convert(4, 0, 1);
+    CHECK(std::string(core_display()) == "Error");
+    press("c 5");
+    CHECK(std::string(core_display()) == "5.");
+}
+
+// Nor is there such a Hex number as 51!; it stays where it was
+TEST_CASE("a number that is too large for another base")
+{
+    const std::string large = run(I, "51 n! =");
+    CHECK(large == "1.5511187532873822802242430164693e+66");
+    press("ms dat hex");
+    CHECK(std::string(core_display()) == "Error");
+    press("c mr");
+    CHECK(std::string(core_display()) == "Error");
+    press("c 5 inv ms");
+    CHECK(std::string(core_display()) == "Error");
+    press("c");
+    core_history_load(0);
+    CHECK(std::string(core_display()) == "Error");
+    press("c");
+    core_stat_load(0);
+    CHECK(std::string(core_display()) == "Error");
+    core_stat_load(0);                                      // the error does not hide itself
+    CHECK(std::string(core_display()) == "Error");
+    press("c dec mr");
+    CHECK(core_display() == large);
 }
 
 // The newest entry of the history, "expression = result"; test_logic calculates random ones again
@@ -1425,15 +1500,15 @@ TEST_CASE("the system locale does not break parsing")
     CHECK(got == "3.75");
 }
 
-// Nothing may crash or hang (most useful with -DSANITIZE=ON)
+// Nothing may crash, hang (most useful with -DSANITIZE=ON) or get stuck: C clears everything, and after CE one can type
 TEST_CASE("100,000 random key presses")
 {
     std::uint32_t seed = 12345;
     auto rnd = [&seed](int n) { seed = seed * 1664525u + 1013904223u; return int((seed >> 8) % std::uint32_t(n)); };
     prepare();
     for (int i = 0; i < 100000; i++) {
-        const int r = rnd(400);
-        if (r == 0) core_set_layout(rnd(3));
+        const int r = rnd(420);
+        if (r == 0) core_set_layout(rnd(4));
         else if (r == 1) core_set_grouping(rnd(2));
         else if (r == 2) core_stat_open(rnd(2));
         else if (r == 3) {
@@ -1441,8 +1516,17 @@ TEST_CASE("100,000 random key presses")
             core_convert(category, from, to);
         }
         else if (r < 14) core_press(IDC_BIT_FIRST + rnd(64));
+        else if (r < 24) core_press(rnd(2) ? IDC_BUTTON_SWAP : IDC_BUTTON_DROP);
         else if (r < 200) core_press(IDC_BUTTON_7 + rnd(14));
+        else if (r < 212) {
+            press("ce 1");
+            if (number() != "1") FAIL("after press " << i << " CE and 1 is " << number());
+        }
+        else if (r < 220) {
+            press("c");
+            if (number() != "0" || *core_expression() || *core_paren()) FAIL("after press " << i << " C leaves " << number() << " " << core_expression());
+        }
         else core_press(IDC_RADIO_HEX + rnd(IDC_BUTTON_XrY - IDC_RADIO_HEX + 1));
-        if (!*core_display()) FAIL("empty display after press " << i);
+        if (!*core_display() || !*core_stack(rnd(3))) FAIL("empty display after press " << i);
     }
 }

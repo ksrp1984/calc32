@@ -22,6 +22,7 @@ Description: classic calculator in the style of Windows XP
  arithmetic: numbers are fractions, 1 / 3 * 3 is 1, and 32 digits are shown.
  .
   * Standard and scientific modes, Hex, Oct and Bin, statistics
+  * Reverse Polish notation with a stack of four numbers
   * Unit conversion and physical constants
   * Optional: history, expression line, the 64 bits of the number
   * Light, dark, classic and modern themes

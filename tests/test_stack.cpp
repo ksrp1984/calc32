@@ -34,7 +34,7 @@ struct Desk {
     {
         std::istringstream in(line);
         for (std::string k; in >> k;) {
-            if (k == "e")      stack.enter(x);
+            if (k == "e")      stack.enter(&x);
             else if (k == "s") stack.swap(&x);
             else if (k == "d") stack.drop(&x);
             else if (k == "p") stack.percent(&x);

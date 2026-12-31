@@ -13,6 +13,7 @@ struct expr_t {
     int  prec    = ATOM;                /* of the last operator in the text */
     bool number  = false;               /* a plain number, nothing was calculated yet */
     bool grouped = false;               /* the user put it in parentheses (the outer ones are not in the text) */
+    int  below   = 0;                   /* there: how many of the numbers below it the text has, too: 200 in "200 10 %"; the next operator takes one */
     unsigned entry = 0;                 /* reverse Polish notation: the line of the history with this result; 0: there is none */
     enum { ATOM = 9, MAX_LENGTH = 1000 };
 };

@@ -54,11 +54,15 @@ QLabel *MainWindow::createDisplay(const calc32::Control &c, QWidget *parent)
     l->setMargin(4);
     l->setTextInteractionFlags(Qt::TextSelectableByMouse);
     l->setCursor(Qt::IBeamCursor);
-    l->setContextMenuPolicy(Qt::CustomContextMenu);
-    const std::vector<calc32::Menu> menu = c.menu;
-    connect(l, &QWidget::customContextMenuRequested, this, [this, l, menu](const QPoint &pos) { displayMenu(menu, l->mapToGlobal(pos)); });
-    l->installEventFilter(this);
+    partOfDisplay(l, c.menu);
     return l;
+}
+
+void MainWindow::partOfDisplay(QWidget *w, const std::vector<calc32::Menu> &menu)
+{
+    w->setContextMenuPolicy(Qt::CustomContextMenu);
+    w->installEventFilter(this);
+    connect(w, &QWidget::customContextMenuRequested, this, [this, w, menu](const QPoint &pos) { displayMenu(menu, w->mapToGlobal(pos)); });
 }
 
 // One field around the number and what is above it
@@ -79,11 +83,12 @@ QFrame *MainWindow::frameAround(QLabel *number, int above)
     return frame;
 }
 
-void MainWindow::addStack(QLabel *number)
+void MainWindow::addStack(QLabel *number, const std::vector<calc32::Menu> &menu)
 {
     const int height = CORE_STACK * StackLines::LINE;
     m_stack = new StackLines(frameAround(number, height + 2));
     m_stack->setGeometry(number->margin() + 1, 3, number->width() - 2 * number->margin(), height);
+    partOfDisplay(m_stack, menu);
 }
 
 // The small line above the number: another label. Its font is in theme.cpp, its colours in the themes
@@ -95,10 +100,7 @@ void MainWindow::addExpression(QLabel *number, const std::vector<calc32::Menu> &
     m_expression->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_expression->setIndent(0);                                 // otherwise Qt adds one, because the thin line is a border
     m_expression->setGeometry(number->margin() + 1, 1, number->width() - 2 * number->margin(), height);
-    m_expression->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_expression->installEventFilter(this);
-    connect(m_expression, &QWidget::customContextMenuRequested, this,
-            [this, menu](const QPoint &pos) { displayMenu(menu, m_expression->mapToGlobal(pos)); });
+    partOfDisplay(m_expression, menu);
 }
 
 // The list draws the background, not its viewport: at 110% that one gets a pixel larger and would cover the frame
@@ -192,7 +194,7 @@ QWidget *MainWindow::createControl(const calc32::Control &c, QWidget *parent)
     }
     w->setGeometry(c.rect.x, c.rect.y, c.rect.w, c.rect.h);
     if (c.expression) addExpression(qobject_cast<QLabel *>(w), c.menu);
-    if (c.stack)      addStack(qobject_cast<QLabel *>(w));
+    if (c.stack)      addStack(qobject_cast<QLabel *>(w), c.menu);
     if (c.kind != Kind::Combo && c.kind != Kind::List) w->setFocusPolicy(Qt::NoFocus);
     if (c.kind != Kind::Frame) w->setObjectName(QStringLiteral("id%1").arg(id));
     if (auto *b = qobject_cast<QAbstractButton *>(w))

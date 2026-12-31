@@ -716,6 +716,80 @@ TEST_CASE("closing saves the place and the settings")
     CHECK(r.left < 20000);
 }
 
+// Also a minimized window has a place, and Windows closes no windows when it shuts down
+TEST_CASE("closing from the task bar and with Windows")
+{
+    for (const UINT message : { UINT(WM_CLOSE), UINT(WM_ENDSESSION) }) for (const bool minimized : { false, true }) {
+        INFO((message == WM_CLOSE ? "closed" : "the session ends") << (minimized ? ", minimized" : ""));
+        Calculator c(LAYOUT_STANDARD, { { "pos", "11 12" } });
+        SetWindowPos(c.window.window(), nullptr, 77, 66, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        c.choose(IDM_VIEW_SCIENTIFIC);
+        if (minimized) ShowWindow(c.window.window(), SW_MINIMIZE);
+        c.pump();
+        if (message == WM_ENDSESSION) {
+            CHECK(SendMessageW(c.window.window(), WM_QUERYENDSESSION, 0, 0));
+            SendMessageW(c.window.window(), message, FALSE, 0);             // it does not end after all
+            CHECK(c.settings.value("pos") == "11 12");
+        }
+        SendMessageW(c.window.window(), message, TRUE, 0);
+        CHECK(c.settings.value("pos") == "77 66");
+        CHECK(c.settings.value("layout") == "0");
+    }
+}
+
+// The menu that the right button opens at this place of the screen, or the key of the keyboard: -1
+struct OpenedMenu { int items = 0; RECT place {}; };
+static OpenedMenu openMenu(HWND w, LPARAM where)
+{
+    static OpenedMenu found;
+    found = {};
+    const UINT_PTR timer = SetTimer(nullptr, 0, 50, [](HWND, UINT, UINT_PTR, DWORD) {
+        const HWND popup = FindWindowW(L"#32768", nullptr);
+        if (!popup || !IsWindowVisible(popup)) return;
+        found.items = GetMenuItemCount(HMENU(SendMessageW(popup, 0x01E1, 0, 0)));      // MN_GETHMENU
+        GetWindowRect(popup, &found.place);
+        EndMenu();
+    });
+    SendMessageW(w, WM_CONTEXTMENU, WPARAM(w), where);
+    KillTimer(nullptr, timer);
+    return found;
+}
+
+TEST_CASE("the right button")
+{
+    for (int layout : { LAYOUT_SCIENTIFIC, LAYOUT_RPN }) {
+        INFO("mode " << layout);
+        Calculator c(layout, { { "expression", "true" }, { "history", "true" } });
+        const HWND window = c.window.window(), lcd = c.control(IDC_TEXT_OUTPUT);
+        RECT number;
+        GetWindowRect(lcd, &number);
+        for (const int up : { 0, 1 }) {                                     // on the number, and on what is drawn above it
+            INFO((up ? "above the number" : "on the number"));
+            const POINT p { number.left + 30, up ? number.top - 12 : number.top + 3 };
+            const OpenedMenu menu = openMenu(up ? window : lcd, MAKELPARAM(p.x, p.y));
+            CHECK(menu.items == 2);
+            CHECK((std::abs(menu.place.left - p.x) < 20 && std::abs(menu.place.top - p.y) < 20));
+        }
+        c.type(layout == LAYOUT_RPN ? "1+" : "1+1=");                       // a click above the number chooses the display, too
+        const HWND history = c.control(IDC_LIST_HISTORY);
+        c.mouse(history, WM_LBUTTONDOWN, 20, 20);
+        CHECK(c.window.selectedText() != "");
+        RECT client;
+        GetWindowRect(lcd, &client);
+        MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&client), 2);
+        c.mouse(window, WM_LBUTTONDOWN, client.left + 30, client.top - 12);
+        CHECK(c.window.selectedText() == "");
+
+        const OpenedMenu menu = openMenu(lcd, -1);                          // the key: at the number, not in the corner of the screen
+        CHECK(menu.items == 2);
+        CHECK((menu.place.left >= number.left && menu.place.top >= number.top));
+        RECT r;
+        GetWindowRect(c.control(IDC_BUTTON_7), &r);
+        CHECK(openMenu(c.control(IDC_BUTTON_7), MAKELPARAM(r.left + 5, r.top + 5)).items == 0);
+        CHECK(openMenu(window, MAKELPARAM(r.left - 1, r.top + 5)).items == 0);
+    }
+}
+
 // At once and without a question; the calculation and all windows stay
 TEST_CASE("another scale")
 {
@@ -756,7 +830,7 @@ TEST_CASE("nothing is left behind")
     auto objects = [] { return GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS); };
     auto user = [](Calculator &c) {
         for (int i = 0; i < int(::themes().size()); i++) c.choose(IDM_THEME_FIRST + i);
-        for (int id : std::initializer_list<int> { IDM_VIEW_STANDARD, IDM_VIEW_CONVERSION, IDM_VIEW_SCIENTIFIC, IDM_HISTORY, IDM_BITS, IDM_EXPRESSION }) c.choose(id);
+        for (int id : std::initializer_list<int> { IDM_VIEW_STANDARD, IDM_VIEW_CONVERSION, IDM_VIEW_RPN, IDM_VIEW_SCIENTIFIC, IDM_HISTORY, IDM_BITS, IDM_EXPRESSION }) c.choose(id);
         c.type("123+4=");
         c.click(IDC_BUTTON_STA);
         c.window.closeStatistics();
@@ -846,8 +920,8 @@ TEST_CASE("a random user")
 {
     std::mt19937 random(3);
     auto any = [&random](size_t n) { return int(random() % n); };
-    for (int session = 0; session < 9; session++) {
-        Calculator c(session % 3, { { "theme", ::themes()[size_t(any(::themes().size()))].key } });
+    for (int session = 0; session < 12; session++) {
+        Calculator c(session % 4, { { "theme", ::themes()[size_t(any(::themes().size()))].key } });
         std::string log;
         for (int step = 0; step < 250; step++) {
             switch (any(6)) {

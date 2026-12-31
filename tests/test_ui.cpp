@@ -261,7 +261,7 @@ private slots:
         QCoreApplication::processEvents();
         w->windowHandle()->installEventFilter(&watcher);
         QSize size = w->size();
-        for (const char *item : { "Инженерный", "Перевод", "Обычный", "Журнал", "Строка выражения", "Биты числа", "Инженерный", "Двоичный", "English", "History", "Expression", "Bits",
+        for (const char *item : { "Инженерный", "Инженерный RPN", "Перевод", "Обычный", "Журнал", "Строка выражения", "Биты числа", "Инженерный", "Двоичный", "English", "History", "Expression", "Bits",
                                   "Русский", "Обычный" }) {
             triggerMenu(QString::fromUtf8(item));
             for (int i = 0; i < 3; i++) QCoreApplication::processEvents();
@@ -651,7 +651,7 @@ private slots:
         const QList<QList<int>> rounds = {
             { IDC_RADIO_HEX, IDC_RADIO_DEC }, { IDM_HISTORY, IDM_HISTORY }, { IDM_EXPRESSION, IDM_EXPRESSION }, { IDM_BITS, IDM_BITS }, { IDM_VIEW_GROUP, IDM_VIEW_GROUP },
             { IDM_LANGUAGE_FIRST + 2, IDM_LANGUAGE_FIRST + 1 }, { IDM_THEME_FIRST + 1, IDM_THEME_FIRST + 2, IDM_THEME_FIRST },
-            { IDM_VIEW_STANDARD, IDM_VIEW_CONVERSION, IDM_VIEW_SCIENTIFIC }, { IDC_BUTTON_STA, IDC_BUTTON_1, IDC_BUTTON_DAT, IDM_VIEW_SCIENTIFIC } };
+            { IDM_VIEW_STANDARD, IDM_VIEW_CONVERSION, IDM_VIEW_RPN, IDM_VIEW_SCIENTIFIC }, { IDC_BUTTON_STA, IDC_BUTTON_1, IDC_BUTTON_DAT, IDM_VIEW_SCIENTIFIC } };
         for (const QList<int> &round : rounds) {
             auto objects = [&] {
                 for (int id : round) app->command(id);
@@ -1319,6 +1319,28 @@ private slots:
                 if (i) QVERIFY(qAbs(value.first.left() - last.left()) <= 1);
                 last = value.first;
             }
+            // the mouse does the same there as on the number
+            app->command(calc32::IDM_HISTORY);
+            QCoreApplication::processEvents();
+            lines = stack();
+            number = qobject_cast<QLabel *>(w->control(IDC_TEXT_OUTPUT));
+            QTest::keyClicks(w, QStringLiteral("+"));
+            auto *history = qobject_cast<QListWidget *>(w->control(calc32::IDC_LIST_HISTORY));
+            QCOMPARE(history->count(), 1);
+            QTest::mouseClick(history->viewport(), Qt::LeftButton, {}, history->visualItemRect(history->item(0)).center());
+            QCOMPARE(history->selectedItems().size(), 1);
+            QTest::mouseClick(lines, Qt::LeftButton);
+            QVERIFY(history->selectedItems().isEmpty());
+            QContextMenuEvent rightButton(QContextMenuEvent::Mouse, QPoint(3, 3), lines->mapToGlobal(QPoint(3, 3)));
+            QApplication::sendEvent(lines, &rightButton);
+            auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(m && m->actions().size() == 2);
+            QVERIFY((m->pos() - lines->mapToGlobal(QPoint(3, 3))).manhattanLength() < 5);
+            m->close();
+            app->command(calc32::IDM_HISTORY);
+            QCoreApplication::processEvents();
+            lines = stack();
+
             // 64 digits fit, too, and the name is still there
             triggerMenu(QStringLiteral("Двоичный"));
             app->command(IDC_BUTTON_CANC);
